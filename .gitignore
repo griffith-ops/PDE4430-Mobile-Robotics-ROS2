@@ -3,3 +3,4 @@ install/
 log/
 __pycache__/
 *.pyc
+src/pde4430_pushbot/
