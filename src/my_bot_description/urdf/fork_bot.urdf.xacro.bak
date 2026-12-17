@@ -1,0 +1,570 @@
+<?xml version="1.0"?>
+<!--
+  Forklift - my_bot_description
+  Meshes (in meshes/, all in mm, exported from Fusion 360 Y-up):
+    Forklift_Body.stl, Fork_Carriage.stl, Fork_Tine_left.stl, Fork_Tine_right.stl,
+    Wheel_front_left.stl, Wheel_front_right.stl, Wheel_rear_left.stl, Wheel_rear_right.stl
+
+  Measured from Wheel_fork.stl:
+    wheel diameter 161.245 mm (radius 0.0806 m), width 50 mm
+    wheelbase (front-rear) 400 mm, track (left-right, centre to centre) 200 mm
+
+  Movement type (launch arg drive_type:=diff | skid):
+    diff : front wheels driven, rear wheels roll freely
+    skid : all four wheels driven
+  Fork: prismatic joint along Z, commanded on /fork_cmd (metres).
+  Gripper: both tines slide sideways (prismatic Y), commanded on /jaw_cmd (metres, 0 = open).
+  Reach:   both tines slide forwards (prismatic X), commanded on /tine_cmd (metres).
+           0 = retracted, so the robot spawns inside the required 0.5 m x 0.5 m footprint.
+-->
+<robot name="fork_bot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="drive_type" default="diff"/>
+  <xacro:property name="drive_type" value="$(arg drive_type)"/>
+
+  <!-- ===================== PARAMETERS ===================== -->
+  <xacro:property name="pkg" value="my_bot_description"/>
+  <xacro:property name="mesh_scale" value="0.001 0.001 0.001"/>   <!-- mm -> m -->
+
+  <!-- ===== BODY SIZE =====
+       body_scale shrinks ONLY the yellow body mesh and the wheelbase/track, so the chassis
+       fits the 0.5 m x 0.5 m start pad. The fork carriage, the tines, the grip pads, the
+       wheel size and the ride height are NOT changed, so gripping behaves exactly as before.
+       1.0 = the Fusion design (body 652 x 250 mm). 0.7 = body 456 x 175 mm.
+       The fork offset below follows body_scale automatically, so the carriage always sits
+       against the front of the mast. -->
+  <xacro:property name="body_scale" value="0.55"/>
+  <xacro:property name="body_mesh_scale" value="${0.001*body_scale} ${0.001*body_scale} ${0.001*body_scale}"/>
+
+  <!-- Wheels follow the body so they stay inside the wheel arches of the shrunken mesh.
+       Lower wheel_scale on its own if the wheels still poke through; raise it if they
+       look too small. Full size = 161.2 mm diameter. -->
+  <xacro:property name="wheel_scale" value="${body_scale}"/>
+  <xacro:property name="wheel_mesh_scale" value="${0.001*wheel_scale} ${0.001*wheel_scale} ${0.001*wheel_scale}"/>
+  <xacro:property name="wheel_r" value="${0.0806225*wheel_scale}"/>
+  <xacro:property name="wheel_w" value="${0.05*wheel_scale}"/>
+  <!-- Smaller wheels drop the whole robot. Raise the fork by the same amount so the tines
+       and grip pads stay at exactly the same height above the floor as before. -->
+  <xacro:property name="fork_offset_z" value="${0.0806225*(1 - wheel_scale)}"/>
+  <xacro:property name="wheel_x" value="${0.20*body_scale}"/>    <!-- half wheelbase -->
+  <xacro:property name="wheel_y" value="${0.10*body_scale}"/>    <!-- half track -->
+  <xacro:property name="wheel_mass" value="0.5"/>
+
+  <xacro:property name="body_mass" value="8.0"/>
+  <xacro:property name="fork_mass" value="0.6"/>
+  <xacro:property name="fork_lift_max" value="0.40"/>  <!-- how far the fork can rise (m) -->
+  <!-- Carriage back face (0.25 m in front of base_link) is placed on the mast front face
+       (0.325 m x body_scale in front of base_link). At body_scale = 1 this gives -0.075. -->
+  <xacro:property name="fork_offset_x" value="${0.25 - 0.325*body_scale}"/>
+
+  <!-- Gripper: the two tines slide sideways (prismatic Y) and squeeze the object.
+       Tines start 220 mm apart (inner edges). jaw_close_max = how far EACH tine can move in,
+       jaw_open_max = how far each can swing OUT past the body (go-wide). -->
+  <xacro:property name="jaw_close_max" value="0.08"/>    <!-- 0.08 each side -> 60 mm minimum gap -->
+  <xacro:property name="jaw_open_max" value="0.25"/>     <!-- 0.25 each side outwards -> 720 mm max gap -->
+  <xacro:property name="jaw_force" value="25"/>          <!-- max squeeze force per tine (N) -->
+  <xacro:property name="jaw_mass" value="0.3"/>
+  <!-- ===== TINE LENGTH =====
+       tine_len = how far the tines reach in front of the carriage (m). The big ball is
+       600 mm across, so its centre sits 300 mm in front of the carriage when it touches it.
+       0.50 m lets the ball sit clear of the carriage with the pads still wrapping well past
+       its centre, so it cannot roll out forwards. (Fusion design = 0.25 m.) -->
+  <!-- The Fusion carriage is 505 mm tall, which towers over the 359 mm body and blocks
+       a 43 deg wedge of the laser. Scaling its HEIGHT only (Fusion Y) drops its top to
+       328 mm, just under the 350 mm laser plane, while leaving its length and width - and
+       therefore the whole tine and gripper geometry - completely untouched. -->
+  <xacro:property name="carriage_h" value="0.55"/>
+  <xacro:property name="carriage_mesh_scale" value="0.001 ${0.001*carriage_h} 0.001"/>
+
+  <xacro:property name="tine_len" value="0.45"/>
+  <!-- REACH: the tines slide back alongside the body so the robot spawns inside the
+       0.5 m x 0.5 m footprint the coursework requires, then reach out before picking up.
+       Retracted, only (tine_len - tine_reach) sticks out in front of the carriage. -->
+  <xacro:property name="tine_reach" value="0.345"/>
+  <xacro:property name="car_face" value="0.275"/>   <!-- carriage front face, in fork_link frame -->
+  <xacro:property name="mesh_tip" value="0.525"/>   <!-- where the Fusion tine mesh ends -->
+  <xacro:property name="ext_len" value="${tine_len - 0.25}"/>   <!-- straight extension past the mesh -->
+
+  <!-- Grip pad standing on each tine (the tines alone are only 10 mm tall).
+       pad_h 0.16 means the pads cover the big ball's widest point (300 mm up) at any fork
+       height between 104 and 264 mm, and still push the cylinder low enough not to tip it. -->
+  <xacro:property name="pad_l" value="${tine_len - 0.01}"/>
+  <xacro:property name="pad_t" value="0.012"/>
+  <xacro:property name="pad_h" value="0.16"/>
+  <!-- Telescoping arm: each tine hangs from a horizontal arm that slides along the
+       front face of the carriage (visual only, no collision). -->
+  <xacro:property name="arm_len" value="0.28"/>
+  <xacro:property name="arm_h" value="0.03"/>
+
+  <!-- Body and fork meshes are in Fusion's assembly coordinates (Y-up).
+       This rotates them to Z-up and moves the centre between the 4 wheels to base_link. -->
+  <xacro:property name="assy_xyz" value="-0.20 0.125 0"/>
+  <xacro:property name="assy_rpy" value="${pi/2} 0 0"/>
+  <!-- same placement, scaled with the body so it shrinks towards the centre of the wheels -->
+  <xacro:property name="body_assy_xyz" value="${-0.20*body_scale} ${0.125*body_scale} 0"/>
+
+  <!-- ===== MAST RAILS =====
+       The yellow mast is short, so a lifted carriage used to float clear of it. These two
+       grey rails are fixed to the body and run from just above the floor to above the top
+       of the fork travel, so the carriage always slides along them, like a real mast.
+       They sit inside the carriage plate, so they are hidden when the fork is down.
+       Visual only: no collision, so they cannot catch the objects. -->
+  <xacro:property name="rail_overlap" value="0.35"/>   <!-- also carries the camera above the raised carriage -->
+  <xacro:property name="rail_t" value="0.020"/>        <!-- depth (x) -->
+  <xacro:property name="rail_w" value="0.025"/>        <!-- width (y) -->
+  <xacro:property name="rail_y" value="0.105"/>        <!-- +/- offset from the centre line -->
+  <xacro:property name="rail_bottom" value="${0.026 - wheel_r}"/>   <!-- 26 mm above the floor -->
+  <xacro:property name="rail_h" value="${fork_lift_max + rail_overlap}"/>
+  <xacro:property name="rail_cz" value="${rail_bottom + rail_h/2}"/>
+  <xacro:property name="rail_cx" value="${fork_offset_x - 0.2625}"/>  <!-- centre of the carriage plate -->
+
+  <!-- ===== SENSOR PLACEMENT (needed here: the rails are cut around the laser plane) ===== -->
+  <xacro:property name="lidar_z" value="0.350"/>    <!-- height above the FLOOR -->
+  <xacro:property name="lidar_x" value="0.14"/>
+  <xacro:property name="cam_z" value="0.800"/>
+  <xacro:property name="cam_x" value="${rail_cx}"/>   <!-- on top of the fork mast, looking over the forks -->
+  <xacro:property name="cam_pitch" value="${25*pi/180}"/>
+
+  <!-- A 10 mm gap is cut in each rail at the laser plane. Gazebo reports a hit closer than
+       range_min AS range_min rather than discarding it, so any part of the robot sitting in
+       the scan plane comes back as a solid obstacle travelling with the robot - which fills
+       the local costmap in front of the robot and stops the Nav2 controller dead. With the
+       gap, nothing of the robot is in the plane at all. -->
+  <xacro:property name="rail_top" value="${rail_bottom + rail_h}"/>
+  <xacro:property name="slit_lo" value="${lidar_z - 0.005 - wheel_r}"/>
+  <xacro:property name="slit_hi" value="${lidar_z + 0.005 - wheel_r}"/>
+
+  <!-- ===================== MATERIALS ===================== -->
+  <material name="forklift_yellow"><color rgba="0.95 0.75 0.05 1"/></material>
+  <material name="tyre_black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="steel_grey"><color rgba="0.55 0.55 0.6 1"/></material>
+
+  <!-- ===================== INERTIA MACROS ===================== -->
+  <xacro:macro name="box_inertia" params="m x y z *origin">
+    <inertial>
+      <xacro:insert_block name="origin"/>
+      <mass value="${m}"/>
+      <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0"
+               iyy="${m*(x*x+z*z)/12}" iyz="0"
+               izz="${m*(x*x+y*y)/12}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- Each mast rail in two pieces, with the laser plane passing through the gap -->
+  <xacro:macro name="mast_rail" params="side">
+    <visual>
+      <origin xyz="${rail_cx} ${side*rail_y} ${(rail_bottom + slit_lo)/2}" rpy="0 0 0"/>
+      <geometry><box size="${rail_t} ${rail_w} ${slit_lo - rail_bottom}"/></geometry>
+      <material name="steel_grey"/>
+    </visual>
+    <visual>
+      <origin xyz="${rail_cx} ${side*rail_y} ${(slit_hi + rail_top)/2}" rpy="0 0 0"/>
+      <geometry><box size="${rail_t} ${rail_w} ${rail_top - slit_hi}"/></geometry>
+      <material name="steel_grey"/>
+    </visual>
+  </xacro:macro>
+
+  <!-- ===================== BASE ===================== -->
+  <link name="base_footprint"/>
+
+  <!-- base_link = centre between the 4 wheel axles, one wheel radius above the ground -->
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_r}" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="${body_assy_xyz}" rpy="${assy_rpy}"/>
+      <geometry>
+        <mesh filename="package://${pkg}/meshes/Forklift_Body.stl" scale="${body_mesh_scale}"/>
+      </geometry>
+      <material name="forklift_yellow"/>
+    </visual>
+    <collision>
+      <origin xyz="${body_assy_xyz}" rpy="${assy_rpy}"/>
+      <geometry>
+        <mesh filename="package://${pkg}/meshes/Forklift_Body.stl" scale="${body_mesh_scale}"/>
+      </geometry>
+    </collision>
+    <xacro:mast_rail side="1"/>
+    <visual>   <!-- crossbar joining the rails, carrying the camera -->
+      <origin xyz="${rail_cx} 0 ${rail_bottom + rail_h + 0.012}" rpy="0 0 0"/>
+      <geometry><box size="0.02 0.235 0.024"/></geometry>
+      <material name="steel_grey"/>
+    </visual>
+    <xacro:mast_rail side="-1"/>
+    <!-- mass kept at body_mass: the body is the counterweight when the fork carries a load -->
+    <xacro:box_inertia m="${body_mass}" x="${0.5*body_scale}" y="${0.25*body_scale}" z="${0.2*body_scale}">
+      <origin xyz="0 0 0.05" rpy="0 0 0"/>
+    </xacro:box_inertia>
+  </link>
+
+  <!-- ===================== WHEELS (revolute, no limit = continuous) ===================== -->
+  <xacro:macro name="wheel" params="name x y">
+    <link name="${name}_wheel">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <mesh filename="package://${pkg}/meshes/Wheel_${name}.stl" scale="${wheel_mesh_scale}"/>
+        </geometry>
+        <material name="tyre_black"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${wheel_mass}"/>
+        <inertia ixx="${wheel_mass*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}" ixy="0" ixz="0"
+                 iyy="${wheel_mass*wheel_r*wheel_r/2}" iyz="0"
+                 izz="${wheel_mass*(3*wheel_r*wheel_r+wheel_w*wheel_w)/12}"/>
+      </inertial>
+    </link>
+
+    <joint name="${name}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}_wheel"/>
+      <origin xyz="${x} ${y} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.01" friction="0.0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:wheel name="front_left"  x="${wheel_x}"  y="${wheel_y}"/>
+  <xacro:wheel name="front_right" x="${wheel_x}"  y="${-wheel_y}"/>
+  <xacro:wheel name="rear_left"   x="${-wheel_x}" y="${wheel_y}"/>
+  <xacro:wheel name="rear_right"  x="${-wheel_x}" y="${-wheel_y}"/>
+
+  <!-- Tyre friction -->
+  <gazebo reference="front_left_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <gazebo reference="front_right_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  <xacro:if value="${drive_type == 'diff'}">
+    <gazebo reference="rear_left_wheel"><mu1>0.05</mu1><mu2>0.05</mu2></gazebo>
+    <gazebo reference="rear_right_wheel"><mu1>0.05</mu1><mu2>0.05</mu2></gazebo>
+  </xacro:if>
+  <xacro:if value="${drive_type == 'skid'}">
+    <gazebo reference="rear_left_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+    <gazebo reference="rear_right_wheel"><mu1>1.0</mu1><mu2>1.0</mu2></gazebo>
+  </xacro:if>
+
+  <!-- ===================== FORK CARRIAGE (prismatic, Z axis) ===================== -->
+  <!-- Fork_Part.stl is split into Fork_Carriage.stl + Fork_Tine_left/right.stl, all still in
+       Fusion assembly coordinates, so they line up exactly as designed.
+       The lowest position (as in Fusion) counts as height 0. -->
+  <link name="fork_link">
+    <visual>
+      <origin xyz="${assy_xyz}" rpy="${assy_rpy}"/>
+      <geometry>
+        <mesh filename="package://${pkg}/meshes/Fork_Carriage.stl" scale="${carriage_mesh_scale}"/>
+      </geometry>
+      <material name="steel_grey"/>
+    </visual>
+    <collision>
+      <origin xyz="${assy_xyz}" rpy="${assy_rpy}"/>
+      <geometry>
+        <mesh filename="package://${pkg}/meshes/Fork_Carriage.stl" scale="${carriage_mesh_scale}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="${fork_mass}" x="0.025" y="0.25" z="0.5">
+      <origin xyz="-0.2625 0 0.2" rpy="0 0 0"/>
+    </xacro:box_inertia>
+  </link>
+
+  <joint name="fork_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="fork_link"/>
+    <origin xyz="${fork_offset_x} 0 ${fork_offset_z}" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.0" upper="${fork_lift_max}" effort="200" velocity="0.2"/>
+    <dynamics damping="5.0" friction="0.1"/>
+  </joint>
+
+  <!-- ===================== GRIPPER JAWS (tines, prismatic Y) ===================== -->
+  <!-- side: 1 = left (+y), -1 = right (-y). Joint value 0 = normal open (as designed),
+       positive = inwards (grip), negative = outwards (go wide).
+       Both jaws listen to /jaw_cmd, so they move together. -->
+  <xacro:macro name="jaw" params="side name arm_z">
+    <link name="${name}_jaw">
+      <visual>     <!-- short stub where the tine passes the carriage -->
+        <origin xyz="${-(car_face + 0.02)} ${side*0.1175} -0.05" rpy="0 0 0"/>
+        <geometry><box size="0.04 0.02 0.016"/></geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <visual>     <!-- upright post at the back of the tine, up to its arm -->
+        <origin xyz="-0.28 ${side*0.1175} ${(-0.055 + arm_z + arm_h)/2}" rpy="0 0 0"/>
+        <geometry><box size="0.01 0.015 ${arm_z + arm_h + 0.055}"/></geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <visual>     <!-- horizontal arm sliding across the carriage face -->
+        <origin xyz="-0.28 ${side*(0.125 - arm_len/2)} ${arm_z + arm_h/2}" rpy="0 0 0"/>
+        <geometry><box size="0.01 ${arm_len} ${arm_h}"/></geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <inertial>
+        <origin xyz="${-(car_face + 0.02)} ${side*0.1175} 0" rpy="0 0 0"/>
+        <mass value="0.15"/>
+        <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+      </inertial>
+    </link>
+
+    <!-- ===== sliding tine (reach) ===== -->
+    <!-- Geometry below is written in the EXTENDED position. The joint origin shifts it back
+         by tine_reach, so joint value 0 = retracted and tine_reach = fully extended. -->
+    <link name="${name}_tine">
+      <visual>
+        <origin xyz="${assy_xyz}" rpy="${assy_rpy}"/>
+        <geometry>
+          <mesh filename="package://${pkg}/meshes/Fork_Tine_${name}.stl" scale="${mesh_scale}"/>
+        </geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <visual>     <!-- straight extension carrying the tine out to tine_len -->
+        <origin xyz="${-(mesh_tip + ext_len/2)} ${side*0.1175} -0.05" rpy="0 0 0"/>
+        <geometry><box size="${ext_len} 0.015 0.01"/></geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <collision>  <!-- whole tine as one box -->
+        <origin xyz="${-(car_face + tine_len/2)} ${side*0.1175} -0.05" rpy="0 0 0"/>
+        <geometry><box size="${tine_len} 0.015 0.01"/></geometry>
+      </collision>
+      <visual>     <!-- grip pad, inner face flush with the tine's inner edge -->
+        <origin xyz="${-(car_face + 0.01 + pad_l/2)} ${side*(0.110 + pad_t/2)} ${-0.045 + pad_h/2}" rpy="0 0 0"/>
+        <geometry><box size="${pad_l} ${pad_t} ${pad_h}"/></geometry>
+        <material name="steel_grey"/>
+      </visual>
+      <collision>
+        <origin xyz="${-(car_face + 0.01 + pad_l/2)} ${side*(0.110 + pad_t/2)} ${-0.045 + pad_h/2}" rpy="0 0 0"/>
+        <geometry><box size="${pad_l} ${pad_t} ${pad_h}"/></geometry>
+      </collision>
+      <xacro:box_inertia m="${jaw_mass}" x="${tine_len}" y="0.02" z="0.1">
+        <origin xyz="${-(car_face + tine_len/2)} ${side*0.116} 0" rpy="0 0 0"/>
+      </xacro:box_inertia>
+    </link>
+
+    <joint name="${name}_tine_joint" type="prismatic">
+      <parent link="${name}_jaw"/>
+      <child link="${name}_tine"/>
+      <origin xyz="${tine_reach} 0 0" rpy="0 0 0"/>
+      <axis xyz="-1 0 0"/>   <!-- positive = reaching forwards -->
+      <limit lower="0.0" upper="${tine_reach}" effort="80" velocity="0.15"/>
+      <dynamics damping="3.0" friction="0.1"/>
+    </joint>
+
+    <gazebo reference="${name}_tine">
+      <mu1>1.5</mu1><mu2>1.5</mu2>   <!-- grippy pads -->
+    </gazebo>
+
+    <joint name="${name}_jaw_joint" type="prismatic">
+      <parent link="fork_link"/>
+      <child link="${name}_jaw"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <axis xyz="0 ${-side} 0"/>   <!-- positive = towards the centre -->
+      <limit lower="${-jaw_open_max}" upper="${jaw_close_max}" effort="${jaw_force}" velocity="0.15"/>
+      <dynamics damping="2.0" friction="0.0"/>
+    </joint>
+
+    <gazebo reference="${name}_jaw">
+      <mu1>1.5</mu1><mu2>1.5</mu2>   <!-- grippy rubber pads -->
+    </gazebo>
+  </xacro:macro>
+
+  <!-- arms at different heights so they slide past each other -->
+  <xacro:jaw side="1"  name="left"  arm_z="0.045"/>
+  <xacro:jaw side="-1" name="right" arm_z="0.085"/>
+
+  <!-- ===================== SENSORS =====================
+       LIDAR at 350 mm: high enough to see the 500 mm bay walls, the 1 m obstacles, the
+       arena walls, the large sphere and the cylinder; too high for the 200 mm small sphere.
+       It sits at the back, so the fork carriage hides a ~40 deg wedge straight ahead. That
+       is a known limitation of this layout - the camera covers the front.
+       CAMERA at 650 mm, pitched 25 deg down: looks over the carriage at the floor ahead,
+       for the yellow bay strip and the blue / red / green objects. -->
+  <!-- Both masts run down to this height so they visibly enter the bodywork instead of
+       starting in mid-air above it. The overhead guard is only 0.29 m at its highest
+       point, and the body is much lower where the masts actually stand. -->
+  <xacro:property name="mast_bottom" value="0.10"/>
+
+  <xacro:macro name="sensor_inertia" params="m">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ===== LiDAR ===== -->
+  <link name="lidar_link">
+    <visual>   <!-- housing: sits BELOW the scan plane, never in front of the rays -->
+      <origin xyz="0 0 -0.0275" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.045"/></geometry>
+      <material name="tyre_black"/>
+    </visual>
+    <visual>   <!-- mounting post, running down into the bodywork -->
+      <origin xyz="0 0 ${(mast_bottom - lidar_z - 0.05)/2}" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.03 ${lidar_z - 0.05 - mast_bottom}"/></geometry>
+      <material name="steel_grey"/>
+    </visual>
+    <xacro:sensor_inertia m="0.15"/>
+  </link>
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="${lidar_x} 0 ${lidar_z - wheel_r}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- The sensors hang off base_footprint, the ROOT link, with an explicit pose measured
+       from the floor. Gazebo merges links joined by fixed joints when it converts the URDF,
+       and a sensor attached to a merged link can be left at the parent's origin - at floor
+       level inside the robot - where every ray is blocked and the scan reads range_min.
+       Attaching to the root with an explicit pose avoids that entirely.
+       gz_frame_id still names lidar_link, so TF and RViz are unchanged. -->
+  <gazebo reference="base_footprint">
+    <sensor name="lidar" type="gpu_lidar">
+      <pose>${lidar_x} 0 ${lidar_z} 0 0 0</pose>
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <topic>scan</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>640</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.141593</min_angle>
+            <max_angle>3.141593</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <!-- Nothing of the robot sits in the scan plane any more (the carriage tops out
+               at 328 mm and the mast rails are cut around 350 mm), so the laser can read
+               close range honestly instead of clamping self-hits to range_min. -->
+          <min>0.20</min>
+          <max>12.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise><type>gaussian</type><mean>0.0</mean><stddev>0.008</stddev></noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- ===== Camera ===== -->
+  <link name="camera_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.03 0.06 0.03"/></geometry>
+      <material name="tyre_black"/>
+    </visual>
+    <xacro:sensor_inertia m="0.1"/>
+  </link>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="${cam_x} 0 ${cam_z - wheel_r}" rpy="0 ${cam_pitch} ${pi}"/>
+  </joint>
+
+  <!-- ROS optical frame (z forward, x right, y down) -->
+  <link name="camera_optical"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_optical"/>
+    <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+
+  <gazebo reference="base_footprint">
+    <sensor name="camera" type="camera">
+      <pose>${cam_x} 0 ${cam_z} 0 ${cam_pitch} ${pi}</pose>
+      <gz_frame_id>camera_optical</gz_frame_id>
+      <topic>camera</topic>
+      <update_rate>15</update_rate>
+      <always_on>true</always_on>
+      <camera>
+        <horizontal_fov>1.2</horizontal_fov>
+        <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+        <clip><near>0.05</near><far>15.0</far></clip>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- ===================== GAZEBO PLUGINS (Gazebo Sim / Harmonic) ===================== -->
+  <gazebo>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>front_left_wheel_joint</left_joint>
+      <right_joint>front_right_wheel_joint</right_joint>
+      <xacro:if value="${drive_type == 'skid'}">
+        <left_joint>rear_left_wheel_joint</left_joint>
+        <right_joint>rear_right_wheel_joint</right_joint>
+      </xacro:if>
+      <wheel_separation>${2*wheel_y}</wheel_separation>
+      <wheel_radius>${wheel_r}</wheel_radius>
+      <max_linear_acceleration>1.0</max_linear_acceleration>
+      <max_angular_acceleration>2.0</max_angular_acceleration>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom</odom_topic>
+      <tf_topic>tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+      <odom_publish_frequency>30</odom_publish_frequency>
+    </plugin>
+
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>fork_joint</joint_name>
+      <topic>fork_cmd</topic>
+      <p_gain>400</p_gain>
+      <i_gain>20</i_gain>
+      <d_gain>30</d_gain>
+      <i_max>50</i_max>
+      <i_min>-50</i_min>
+      <cmd_max>200</cmd_max>
+      <cmd_min>-200</cmd_min>
+    </plugin>
+
+    <!-- Gripper: publish std_msgs/Float64 on /jaw_cmd (metres per tine).
+         -0.25 = go wide, 0 = normal open, 0.08 = fully closed.
+         Force is capped at jaw_force, so when an object is in the way the jaws squeeze it
+         with that force instead of crushing through it. -->
+    <xacro:macro name="jaw_controller" params="name">
+      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+        <joint_name>${name}_jaw_joint</joint_name>
+        <topic>jaw_cmd</topic>
+        <p_gain>300</p_gain>
+        <i_gain>40</i_gain>
+        <d_gain>10</d_gain>
+        <i_max>${jaw_force}</i_max>
+        <i_min>-${jaw_force}</i_min>
+        <cmd_max>${jaw_force}</cmd_max>
+        <cmd_min>-${jaw_force}</cmd_min>
+      </plugin>
+    </xacro:macro>
+    <xacro:jaw_controller name="left"/>
+    <xacro:jaw_controller name="right"/>
+
+    <!-- Reach: publish std_msgs/Float64 on /tine_cmd (metres).
+         0 = retracted (spawn footprint), ${tine_reach} = fully extended. -->
+    <xacro:macro name="tine_controller" params="name">
+      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+        <joint_name>${name}_tine_joint</joint_name>
+        <topic>tine_cmd</topic>
+        <p_gain>600</p_gain>
+        <i_gain>60</i_gain>
+        <d_gain>30</d_gain>
+        <i_max>80</i_max>
+        <i_min>-80</i_min>
+        <cmd_max>80</cmd_max>
+        <cmd_min>-80</cmd_min>
+      </plugin>
+    </xacro:macro>
+    <xacro:tine_controller name="left"/>
+    <xacro:tine_controller name="right"/>
+  </gazebo>
+
+</robot>
