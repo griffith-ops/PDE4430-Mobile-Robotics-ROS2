@@ -243,6 +243,18 @@ stateDiagram-v2
 - The bay's depth (1.19 m) and back wall are measured from the map at startup.
 - Objects are packed from the back wall outwards: each one stops a small gap short of the previous one.
 
+**Loading order.** With `target_order:=largest` the objects go into the bay in this order:
+
+| Order | Object | Why | Where it ends up |
+|---|---|---|---|
+| 1 | Large blue sphere | Largest LiDAR object, fetched first | Deepest, against the back wall |
+| 2 | Green cylinder | Remaining LiDAR object | Just in front of the sphere |
+| 3 | Small red sphere | Camera hunt starts only after both LiDAR objects are delivered | In front of the others, inside the yellow line |
+
+The biggest object goes in first because it needs the most room. Putting it at the back leaves the space nearest the yellow line for the two small objects, which fit side by side or in front of it. Each object stops a small gap (`bay_gap`, 4 cm) short of the one before. The mission tracks how much of the bay depth is already used (`bay_fill`), so it never pushes an earlier object out.
+
+**Exception:** if the camera sees the red sphere close by while the robot is on its way to another object, the robot cancels that goal and deals with the red sphere first. The red sphere is below the laser plane, so neither Nav2 nor the scan avoidance can see it, and driving on would mean driving into it. The LiDAR target is handed back and fetched afterwards. With `target_order:=nearest` the LiDAR objects are taken nearest-first instead.
+
 **Release.**
 - **Small objects:** lower, open fully, then back out with the tines still extended.
 - **Blue sphere:** open the jaws first, then lower the empty fork. Lowering while still gripping pressed the ball into the floor and lifted the robot's front end.
