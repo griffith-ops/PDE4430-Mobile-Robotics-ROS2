@@ -152,14 +152,11 @@
 
   <!-- Each mast rail in two pieces, with the laser plane passing through the gap -->
   <xacro:macro name="mast_rail" params="side">
+    <!-- one solid rail, floor to mast head.  The lidar cannot see it: see the
+         visibility flags at the end of this file. -->
     <visual>
-      <origin xyz="${rail_cx} ${side*rail_y} ${(rail_bottom + slit_lo)/2}" rpy="0 0 0"/>
-      <geometry><box size="${rail_t} ${rail_w} ${slit_lo - rail_bottom}"/></geometry>
-      <material name="steel_grey"/>
-    </visual>
-    <visual>
-      <origin xyz="${rail_cx} ${side*rail_y} ${(slit_hi + rail_top)/2}" rpy="0 0 0"/>
-      <geometry><box size="${rail_t} ${rail_w} ${rail_top - slit_hi}"/></geometry>
+      <origin xyz="${rail_cx} ${side*rail_y} ${rail_cz}" rpy="0 0 0"/>
+      <geometry><box size="${rail_t} ${rail_w} ${rail_h}"/></geometry>
       <material name="steel_grey"/>
     </visual>
   </xacro:macro>
@@ -431,6 +428,7 @@
       <always_on>true</always_on>
       <visualize>true</visualize>
       <lidar>
+        <visibility_mask>4294901759</visibility_mask>   <!-- blind to the robot body -->
         <scan>
           <horizontal>
             <samples>640</samples>
@@ -443,7 +441,7 @@
           <!-- Nothing of the robot sits in the scan plane any more (the carriage tops out
                at 328 mm and the mast rails are cut around 350 mm), so the laser can read
                close range honestly instead of clamping self-hits to range_min. -->
-          <min>0.20</min>
+          <min>0.45</min>
           <max>12.0</max>
           <resolution>0.01</resolution>
         </range>
@@ -594,4 +592,56 @@
     <kd>1.0</kd>
   </gazebo>
   <!-- CASTER FIX END -->
+
+  <!-- GRIP FRICTION START -->
+  <gazebo reference="fork_link">
+    <mu1>2.0</mu1>
+    <mu2>2.0</mu2>
+    <kp>1e6</kp>
+    <kd>10.0</kd>
+    <minDepth>0.002</minDepth>
+  </gazebo>
+  <gazebo reference="left_jaw">
+    <mu1>2.0</mu1>
+    <mu2>2.0</mu2>
+    <kp>1e6</kp>
+    <kd>10.0</kd>
+    <minDepth>0.002</minDepth>
+  </gazebo>
+  <gazebo reference="left_tine">
+    <mu1>2.0</mu1>
+    <mu2>2.0</mu2>
+    <kp>1e6</kp>
+    <kd>10.0</kd>
+    <minDepth>0.002</minDepth>
+  </gazebo>
+  <gazebo reference="right_jaw">
+    <mu1>2.0</mu1>
+    <mu2>2.0</mu2>
+    <kp>1e6</kp>
+    <kd>10.0</kd>
+    <minDepth>0.002</minDepth>
+  </gazebo>
+  <gazebo reference="right_tine">
+    <mu1>2.0</mu1>
+    <mu2>2.0</mu2>
+    <kp>1e6</kp>
+    <kd>10.0</kd>
+    <minDepth>0.002</minDepth>
+  </gazebo>
+  <!-- GRIP FRICTION END -->
+
+  <!-- LIDAR-INVISIBLE BODY START
+       Every visual of the robot body carries this flag; the lidar's
+       visibility_mask leaves it out, so the laser cannot see the body, the mast
+       rails or the camera mount, while the GUI and the camera draw them as
+       usual.  This is the simulator's equivalent of a self-filter on a real
+       scanner.  The fork, tines and jaws are separate moving links and are not
+       affected. -->
+  <gazebo reference="base_link">
+    <visual>
+      <visibility_flags>65536</visibility_flags>
+    </visual>
+  </gazebo>
+  <!-- LIDAR-INVISIBLE BODY END -->
 </robot>
