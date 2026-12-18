@@ -141,6 +141,20 @@ flowchart LR
   - The mast is a solid rail with no slit for the laser. The robot's body visuals carry a `visibility_flags` bit that the LiDAR's `visibility_mask` excludes, so the laser sees through the robot's own body while the GUI still draws it. A check script confirmed 0 self-hits.
 - **Camera.** It sits on top of the mast at 0.80 m, tilted 25° down and looking over the forks. That height lets it see the red sphere, which the LiDAR cannot.
 
+### Photos
+
+| Spawn (fits 0.5 m × 0.5 m) | Fork raised |
+|---|---|
+| ![Spawn](src/my_bot_description/Photos/forklift-spawn.png) | ![Fork up](src/my_bot_description/Photos/fork-up.png) |
+
+| Tines narrow | Tines mid | Tines wide |
+|---|---|---|
+| ![Narrow](src/my_bot_description/Photos/tynes-narrow.png) | ![Mid](src/my_bot_description/Photos/tynes-mid.png) | ![Wide](src/my_bot_description/Photos/tynes-wide.png) |
+
+**Teleop controls**
+
+![Teleop](src/my_bot_description/Photos/teleop-functions.png)
+
 ---
 
 ## 7. Perception
