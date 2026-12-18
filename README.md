@@ -31,6 +31,20 @@ The mission runs with no human input from start to finish:
 7. Back out and repeat.
 8. Once all objects are delivered, reverse onto the start pad.
 
+### The three target objects
+
+| Object | Size | Mass | Found by |
+|---|---|---|---|
+| Large blue sphere | Ø 600 mm | 1 kg | LiDAR |
+| Green cylinder | Ø 200 mm × 400 mm long | 0.5 kg | LiDAR |
+| Small red sphere | Ø 200 mm | 0.3 kg | Camera only (below the 350 mm laser plane) |
+
+<table><tr>
+<td align="center"><img src="src/my_bot_description/Photos/blue-sphere.png" width="260"><br><b>Large blue sphere</b><br>Ø 600 mm</td>
+<td align="center"><img src="src/my_bot_description/Photos/green-cylinder.png" width="260"><br><b>Green cylinder</b><br>Ø 200 mm × 400 mm long</td>
+<td align="center"><img src="src/my_bot_description/Photos/red-sphere.png" width="260"><br><b>Small red sphere</b><br>Ø 200 mm</td>
+</tr></table>
+
 ---
 
 ## 2. Rule compliance: no ground truth
@@ -140,6 +154,26 @@ flowchart LR
   - Its minimum range is 0.45 m, so the robot's own mast is never reported as an obstacle.
   - The mast is a solid rail with no slit for the laser. The robot's body visuals carry a `visibility_flags` bit that the LiDAR's `visibility_mask` excludes, so the laser sees through the robot's own body while the GUI still draws it. A check script confirmed 0 self-hits.
 - **Camera.** It sits on top of the mast at 0.80 m, tilted 25° down and looking over the forks. That height lets it see the red sphere, which the LiDAR cannot.
+
+### Dimensions
+
+| Item | Value |
+|---|---|
+| Footprint at spawn (tines retracted) | fits within 0.50 m × 0.50 m (length ≈ 0.49 m) |
+| Length with tines fully extended | ≈ 0.83 m |
+| Body (cab) length | 0.36 m |
+| Body height (top of cab) | 0.29 m |
+| Mast height (top of rails) | 0.78 m |
+| Wheelbase / track (wheel centres) | 0.22 m / 0.11 m |
+| Wheel diameter / width | 89 mm / 28 mm |
+| Drive | differential, front wheels; rear wheels low-friction casters |
+| Fork lift travel | 0 – 0.40 m |
+| Tine length / extra reach | 0.45 m / 0.345 m sliding out |
+| Jaw opening (gap between tines) | 60 mm – 720 mm |
+| Grip force | up to 25 N per tine |
+| Body mass | 8.0 kg (+ 4 × 0.5 kg wheels, 0.6 kg fork) |
+| LiDAR | gpu_lidar, 0.35 m above the floor, 0.45 m minimum range |
+| Camera | 0.80 m above the floor on the mast, tilted 25° down, 640 × 480, 69° horizontal FOV |
 
 ### Photos
 
