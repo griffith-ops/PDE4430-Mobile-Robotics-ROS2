@@ -282,8 +282,8 @@ class Mission(Node):
                                    #   pushes itself straight out of the jaws.
         p("static_map_file",
           "~/pde4430_ws/src/my_bot_description/maps/arena_map.yaml")
-        p("carry_clearance", 0.55) # m - planned carry routes keep the robot's
-        p("heavy_carry_clearance", 0.65)  # centre this far from every pillar
+        p("carry_clearance", 0.65) # m - planned carry routes keep the robot's
+        p("heavy_carry_clearance", 0.75)  # centre this far from every pillar
                                    #   and wall in the saved map.  Any contact
                                    #   skids the wheels and corrupts the map,
                                    #   so the load must never touch anything.
@@ -308,6 +308,11 @@ class Mission(Node):
         # calibration or extrinsics are needed, only the sign of the steering.
         p("use_camera", True)
         p("red_min_pixels", 40)     # blob smaller than this is noise
+        p("red_track_pixels", 12)   # once locked on, keep tracking down to this
+                                    #   size: a distant ball hovers around 40 px
+                                    #   and flickering in and out made the robot
+                                    #   swing between searching and centring
+        p("red_hold_sec", 2.0)      # s - only give up on a lost blob after this
         p("red_centre_tol", 0.07)   # fraction of image half-width
         p("red_grip_width", 0.26)   # blob this wide = close enough to grip
         p("red_turn_gain", 0.9)
@@ -327,6 +332,30 @@ class Mission(Node):
                                     # frame - the camera is pitched 25 deg down
                                     # at 800 mm, so it cannot see anything
                                     # closer than about 0.8 m
+        # --- getting round walls to the red sphere ---------------------------
+        # The camera sits 0.8 m up and can see the red sphere over the low bay
+        # walls, so "drive at the blob" can mean "drive into a wall".  Once the
+        # blob is centred its range is worked out from where it sits in the
+        # image (flat floor, known camera height and tilt), and if the straight
+        # line to it crosses anything in the saved map, Nav2 takes the robot
+        # round to a clear spot facing it first.
+        p("cam_height", 0.80)       # m - camera above the floor
+        p("cam_pitch_deg", 25.0)    # camera tilted this far down
+        p("cam_hfov", 1.2)          # rad - horizontal field of view
+        p("cam_forward", 0.19)      # m - camera ahead of base_footprint, fork side
+        p("red_radius", 0.10)
+        p("red_stage_dist", 1.20)   # m - staging point this far from the sphere
+        p("red_path_clearance", 0.35)  # m - straight line must stay this clear
+        p("red_open_dist", 1.60)    # m - only open the forks once the sphere is
+                                    #   this close; further away, Nav2 takes the
+                                    #   robot to a staging spot first, exactly as
+                                    #   for the other two objects
+        p("red_stage_clearance", 0.45) # m - staging point this clear of walls
+        p("red_max_stages", 3)      # Nav2 detours allowed before going direct
+        # --- never swing the forks into a pillar -----------------------------
+        p("fork_half_width", 0.22)  # m - half width of the fork assembly + load
+        p("sweep_clearance", 0.05)  # m - margin kept from walls while turning
+        p("backoff_limit", 25.0)    # s - most time spent backing out per carry
         p("target_order", "nearest")   # "nearest" or "largest"
         p("stall_sec", 5.0)        # s - no progress for this long = arrived
         p("stall_dist", 0.06)      # m - movement below this counts as stalled
@@ -366,6 +395,9 @@ class Mission(Node):
         self.drop_depth = None
         self.bay_len = None        # back wall to mouth, measured from the map
         self.hold_override = None  # hold distance when it is known directly
+        self.red_stages = 0        # Nav2 detours made to reach the red sphere
+        self.red_goal = None       # staging pose for the red sphere
+        self.backoff_used = 0.0    # s spent backing away from pillars this carry
 
         self.tfbuf = Buffer()
         self.tfl = TransformListener(self.tfbuf, self)
@@ -423,19 +455,23 @@ class Mission(Node):
             self.red = None
             return
 
-        if n < self.g("red_min_pixels"):
-            self.red = None
+        tracking = self.state in ("CENTRE_RED", "OPEN_RED", "APPROACH_RED")
+        if n < self.g("red_track_pixels" if tracking else "red_min_pixels"):
+            # keep the last sighting; red_seen says how old it is
             return
         cols = np.where(mask.any(axis=0))[0]
-        us = np.where(mask)[1]
+        vs, us = np.where(mask)
         half = mask.shape[1] / 2.0
+        vhalf = mask.shape[0] / 2.0
         self.red = (n,
                     float((us.mean() - half) / half),
-                    float((cols.max() - cols.min() + 1) / mask.shape[1]))
+                    float((cols.max() - cols.min() + 1) / mask.shape[1]),
+                    float((vs.mean() - vhalf) / vhalf),  # -1 top .. +1 bottom
+                    float(mask.shape[1]) / mask.shape[0])  # aspect, width/height
         self.red_seen = self.now()
         self.get_logger().info(
             "camera sees red: %d px, offset %+.2f, width %.2f of frame"
-            % self.red, throttle_duration_sec=3.0)
+            % self.red[:3], throttle_duration_sec=3.0)
 
     def red_in_way(self):
         """The red sphere is in view and big enough to be close by."""
@@ -615,6 +651,19 @@ class Mission(Node):
         err = wrap(want - ryaw)
 
         if abs(err) > 0.60:
+            # Turning on the spot swings the forks and the load through a
+            # circle the size of the fork reach.  If that would clip a pillar,
+            # back straight out first (the way the robot came in is clear).
+            if (self.state in ("CARRY", "CARRY_LINE")
+                    and self.backoff_used < self.g("backoff_limit")
+                    and self.fork_sweep_hits(rx, ry, ryaw, want)
+                    and self.behind_clear(rx, ry, ryaw)):
+                self.backoff_used += 0.1
+                self.get_logger().info(
+                    "forks would swing into a pillar - backing out before turning",
+                    throttle_duration_sec=3.0)
+                self.drive(-self.sgn * 0.06, 0.0)
+                return
             self.drive(0.0, max(-tmax, min(tmax, 0.8 * err)))
             return
 
@@ -706,6 +755,10 @@ class Mission(Node):
             depth += self.map_res
         self.bay_len = depth
         self.get_logger().info("bay is %.2f m deep from back wall to mouth" % depth)
+        # build the collision grids now, not in the middle of a manoeuvre
+        for c in (self.g("sweep_clearance"), self.g("red_path_clearance"),
+                  self.g("red_stage_clearance")):
+            self.blocked_grid(c)
 
     def plan_route(self, rx, ry, gx, gy):
         """Route from the robot to (gx, gy) that keeps the load clear of
@@ -717,7 +770,7 @@ class Mission(Node):
             else self.g("carry_clearance")
         cell = self.g("plan_cell")
         cs = self.map_res * cell
-        for clr in (base, base - 0.10, base - 0.20):
+        for clr in (base, base - 0.10, base - 0.20, base - 0.30):
             key = round(clr, 2)
             if key not in self.inflate_cache:
                 self.inflate_cache[key] = inflate(self.map_blocked, self.map_res,
@@ -833,6 +886,149 @@ class Mission(Node):
             return 0.0
         # turn away from the busier side
         return -self.g("avoid_gain") * (left - right) / max(1.0, left + right)
+
+    def red_range(self):
+        """Floor distance from base_footprint to the red sphere, from the row
+        it appears at in the image.  Only meaningful once it is centred."""
+        _, _, _, vrow, aspect = self.red
+        f = 1.0 / math.tan(self.g("cam_hfov") / 2.0)      # in half-widths
+        below = math.atan(vrow / (f * aspect))            # angle below the axis
+        dep = math.radians(self.g("cam_pitch_deg")) + below
+        if dep <= 0.02:
+            return None
+        drop = self.g("cam_height") - self.g("red_radius")
+        return self.g("cam_forward") + drop / math.tan(dep)
+
+    def blocked_grid(self, clearance):
+        key = ("red", round(clearance, 2))
+        if key not in self.inflate_cache:
+            self.inflate_cache[key] = inflate(self.map_blocked, self.map_res,
+                                              clearance, 1)
+        return self.inflate_cache[key]
+
+    def grid_free(self, grid, x, y):
+        cx = int((x - self.map_ox) / self.map_res)
+        cy = int((y - self.map_oy) / self.map_res)
+        H, W = grid.shape
+        return 0 <= cx < W and 0 <= cy < H and not grid[cy, cx]
+
+    def line_clear(self, x0, y0, x1, y1, clearance, skip0=0.0, skip1=0.0):
+        """True if the straight line between two points keeps `clearance` from
+        everything in the saved map (ignoring the first skip0 and last skip1
+        metres, where the robot or the sphere already is)."""
+        grid = self.blocked_grid(clearance)
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 1e-6:
+            return True
+        s = skip0
+        while s <= L - skip1:
+            if not self.grid_free(grid, x0 + (x1 - x0) * s / L,
+                                  y0 + (y1 - y0) * s / L):
+                return False
+            s += self.map_res
+        return True
+
+    def red_staging(self, bx, by, rx, ry):
+        """A clear spot red_stage_dist from the sphere, with a clear straight
+        run to it, nearest the robot.  Returns (x, y, base_yaw) or None."""
+        stand = self.blocked_grid(self.g("red_stage_clearance"))
+        d = self.g("red_stage_dist")
+        best = None
+        for k in range(24):
+            a = 2.0 * math.pi * k / 24
+            for dd in (d, d + 0.3, d - 0.2):
+                sx, sy = bx + math.cos(a) * dd, by + math.sin(a) * dd
+                if not self.grid_free(stand, sx, sy):
+                    continue
+                if not self.line_clear(sx, sy, bx, by,
+                                       self.g("red_path_clearance"),
+                                       skip1=self.g("red_radius") + 0.15):
+                    continue
+                cost = math.hypot(sx - rx, sy - ry)
+                if best is None or cost < best[0]:
+                    face = math.atan2(by - sy, bx - sx)       # forks to the ball
+                    yaw = wrap(face + math.pi) if self.g("forks_first") else face
+                    best = (cost, sx, sy, yaw)
+                break
+        return None if best is None else best[1:]
+
+    def red_needs_detour(self, rx, ry, ryaw):
+        """Called with the red sphere centred.  If the straight run to it goes
+        through a wall, send Nav2 round and return True."""
+        if self.map_blocked is None or self.red_stages >= self.g("red_max_stages"):
+            return False
+        rng = self.red_range()
+        if rng is None:
+            return False
+        dx, dy = math.cos(ryaw) * self.sgn, math.sin(ryaw) * self.sgn
+        bx, by = rx + dx * rng, ry + dy * rng
+        clear = self.line_clear(rx, ry, bx, by, self.g("red_path_clearance"),
+                                skip0=0.45, skip1=self.g("red_radius") + 0.15)
+        if clear and rng <= self.g("red_open_dist"):
+            return False                  # close and clear: open and go in
+        st = self.red_staging(bx, by, rx, ry)
+        if clear:
+            self.get_logger().info(
+                "red sphere about %.1f m away at (%.2f, %.2f) - Nav2 to a "
+                "staging spot first, forks closed" % (rng, bx, by))
+        else:
+            self.get_logger().warn(
+                "red sphere about %.1f m away at (%.2f, %.2f), but a wall is in "
+                "the way - going round with Nav2" % (rng, bx, by))
+        if st is None:
+            self.get_logger().warn("no clear spot found near it - trying direct")
+            return False
+        self.red_stages += 1
+        self.red_goal = st
+        self.nav_sent = False
+        self.fork(self.g("fork_down"))
+        self.tine(self.g("tine_in"))
+        self.jaw(self.g("jaw_rest"))
+        self.go("STAGE_RED")
+        return True
+
+    def fork_sweep_hits(self, rx, ry, yaw0, yaw1):
+        """Would turning on the spot from yaw0 to yaw1 swing the forks, or
+        the load on them, into anything in the saved map?"""
+        if self.map_blocked is None:
+            return False
+        grid = self.blocked_grid(self.g("sweep_clearance"))
+        reach = self.g("tine_reach") + 0.05
+        if self.target is not None:
+            reach = max(reach, self.hold_dist(self.target[2]) + self.target[2] + 0.05)
+        half = self.g("fork_half_width")
+        if self.target is not None:
+            half = max(half, self.target[2] + 0.03)
+        turn = wrap(yaw1 - yaw0)
+        n = max(1, int(abs(turn) / 0.05))
+        for i in range(n + 1):
+            a = yaw0 + turn * i / n
+            fa = a + math.pi if self.g("forks_first") else a
+            cx, cy = math.cos(fa), math.sin(fa)
+            d = 0.30
+            while d <= reach:
+                for l in (-half, 0.0, half):
+                    if not self.grid_free(grid, rx + cx * d - cy * l,
+                                          ry + cy * d + cx * l):
+                        return True
+                d += 0.05
+        return False
+
+    def behind_clear(self, rx, ry, ryaw):
+        """Room to back straight out, chassis first, away from the forks?"""
+        if self.map_blocked is None:
+            return True
+        grid = self.blocked_grid(self.g("sweep_clearance"))
+        a = ryaw if self.g("forks_first") else ryaw + math.pi
+        cx, cy = math.cos(a), math.sin(a)
+        d = 0.20
+        while d <= 0.55:
+            for l in (-0.20, 0.0, 0.20):
+                if not self.grid_free(grid, rx + cx * d - cy * l,
+                                      ry + cy * d + cx * l):
+                    return False
+            d += 0.05
+        return True
 
     def stalled(self, rx, ry, limit):
         if self.last_xy is None:
@@ -1043,6 +1239,7 @@ class Mission(Node):
                 self.last_xy = (rx, ry)
                 self.last_move = self.now()
                 self.plan = None          # plan afresh for this carry
+                self.backoff_used = 0.0
                 self.go("CARRY")
 
         elif s == "CARRY":
@@ -1150,6 +1347,17 @@ class Mission(Node):
             if t < 2.0:
                 # stand still first and let a heavy load settle
                 self.stop()
+            elif self.heavy() and t < 6.5:
+                # Big sphere: open the jaws FIRST, then lower the empty fork.
+                # Lowering while still gripping pressed the ball into the floor
+                # and levered the robot's front end up.
+                self.tine(self.g("tine_out"))
+                self.stop()
+                if t < 4.5:
+                    self.jaw(self.g("jaw_wide"))
+                else:
+                    self.jaw(self.g("jaw_wide"))
+                    self.fork(self.g("fork_down"))
             elif t < 4.0:
                 # set it down before letting go, so it does not drop or roll
                 self.fork(self.g("fork_down"))
@@ -1232,17 +1440,43 @@ class Mission(Node):
                              rx, ry, ryaw, self.g("carry_speed"), avoid=True)
 
         elif s == "CENTRE_RED":
-            if not self.red_fresh():
+            age = self.now() - self.red_seen if self.red is not None else 1e9
+            if age > self.g("red_hold_sec"):
                 self.go("SEARCH_RED")
+                return
+            if age > 0.3:
+                # missed a frame or two: hold still rather than turning on an
+                # old offset, and rather than dropping back to the sweep
+                self.stop()
                 return
             off = self.red[1] * self.g("bearing_sign")
             if abs(off) <= self.g("red_centre_tol"):
                 self.stop()
+                if self.red_needs_detour(rx, ry, ryaw):
+                    return
                 self.go("OPEN_RED")
                 return
             self.drive(0.0, max(-self.g("turn_speed"),
                                 min(self.g("turn_speed"),
                                     -self.g("red_turn_gain") * off)))
+
+        elif s == "STAGE_RED":
+            # Nav2 round the wall to a clear spot facing the red sphere, then
+            # find it with the camera again and carry on as normal
+            sx, sy, syaw = self.red_goal
+            if not self.nav_sent:
+                if self.now() >= self.retry_at and self.send_nav(sx, sy, syaw):
+                    self.nav_sent = True
+                return
+            if self.nav_result is not None:
+                if self.nav_result == "rejected":
+                    self.nav_sent = False
+                    self.retry_at = self.now() + 3.0
+                    return
+                if self.nav_result == "failed":
+                    self.get_logger().warn("could not reach the red staging spot")
+                self.stop()
+                self.go("SEARCH_RED")
 
         elif s == "OPEN_RED":
             self.jaw(self.g("jaw_wide"))
