@@ -1,0 +1,276 @@
+# Autonomous Forklift – PDE4430 Mobile Robotics
+
+A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in the `assessment_bay` world, using only its own sensors:
+
+- It finds the three target objects (large blue sphere, green cylinder, small red sphere).
+- It carries each one into the loading bay, past the yellow line.
+- It then reverses back onto its start pad.
+
+> **Student:** _your name / student number_
+> **Demo video:** _link_
+> **Repository:** _link_
+
+---
+
+## 1. What it does
+
+| Object | Size | How it is found | How it is carried |
+|---|---|---|---|
+| Large blue sphere | Ø 600 mm | LiDAR (map differencing) | Fork raised to the ball's equator, gripped between the jaw pads, slow and low-acceleration carry |
+| Green cylinder | Ø ~180 mm | LiDAR (map differencing) | Held at the tine tips |
+| Small red sphere | Ø 200 mm | **Camera only**: it sits below the 350 mm laser plane | Visual servoing, then held at the tine tips |
+
+The mission runs with no human input from start to finish:
+
+1. Find a target.
+2. Nav2 to a staging pose behind it.
+3. Align, open the jaws, extend the tines, approach.
+4. Grip and lift.
+5. Carry along a planned route that keeps clear of the pillars.
+6. Drive down the bay's centre line and put the object down.
+7. Back out and repeat.
+8. Once all objects are delivered, reverse onto the start pad.
+
+---
+
+## 2. Rule compliance: no ground truth
+
+The robot never uses Gazebo's knowledge of where the objects are.
+
+- None of the robot's nodes subscribe to `/world/.../pose/info`, `/world/.../dynamic_pose/info` or `/model/<object>/pose`.
+- No object coordinates are hard-coded. The layout can be randomised (`layout:=random`) and the same code runs unchanged.
+- The robot's only inputs are `/scan`, `/camera/image_raw`, odometry/TF and a map of the **empty** arena that the robot recorded itself with SLAM.
+
+You can check this:
+```bash
+grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include=*.py --include=*.yaml
+# prints nothing
+```
+
+The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
+---
+
+## 3. Requirements
+
+- Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic
+- `ros-jazzy-ros-gz`, `ros-jazzy-navigation2`, `ros-jazzy-nav2-bringup`, `ros-jazzy-slam-toolbox`, `ros-jazzy-xacro`
+- Python: `numpy`, `pyyaml`
+- The `assessment_bay` package, in the same workspace
+
+```bash
+cd ~/pde4430_ws
+colcon build
+source install/setup.bash
+```
+
+---
+
+## 4. Running the full mission
+
+Open each step in its own terminal, and run `source ~/pde4430_ws/install/setup.bash` in each one first.
+
+```bash
+# 1. World + robot  (layout:=fixed for the standard layout)
+ros2 launch my_bot_description forklift_bay.launch.py layout:=random
+
+# 2. (Marking only) bay checker - counts objects inside the yellow line, 0 -> 3
+ros2 launch assessment_bay bay_checker.launch.py
+ros2 topic echo /assessment/bay_status
+
+# 3. Localisation on the saved empty-arena map (map_server + AMCL)
+ros2 launch my_bot_description localization.launch.py
+
+# 4. Tell AMCL the robot is on the start pad (the map origin)
+ros2 topic pub --once /initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
+ "{header: {frame_id: map}, pose: {pose: {orientation: {w: 1.0}}, covariance: [0.05,0,0,0,0,0, 0,0.05,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0, 0,0,0,0,0,0.03]}}"
+
+# 5. Nav2  (wait for "Managed nodes are active")
+ros2 launch my_bot_description nav2.launch.py
+
+# 6. Object detector
+python3 src/my_bot_description/object_detector.py --ros-args -p use_sim_time:=true
+
+# 7. Mission
+python3 src/my_bot_description/forklift_mission.py --ros-args \
+  -p use_sim_time:=true \
+  -p bay_x:=-4.89 -p bay_y:=0.02 -p bay_entry_x:=-3.80 -p bay_entry_y:=-0.05 \
+  -p bay_done_radius:=1.00 -p target_order:=largest \
+  -p jaw_wide:=-0.25 -p jaw_grip:=0.08 -p tine_out:=0.345
+```
+
+To drive the robot by hand, run `python3 forklift_teleop.py` (keyboard control of the base, fork, tines and jaws).
+
+The map was built once with `slam.launch.py`, with the objects removed, and saved to `maps/arena_map.yaml`.
+
+---
+
+## 5. System overview
+
+```mermaid
+flowchart LR
+  subgraph Gazebo
+    L[gpu_lidar /scan] --> B
+    C[camera /camera/image_raw] --> B
+    O[diff drive odom + TF] --> B
+    B[ros_gz_bridge]
+  end
+  B --> AMCL[map_server + AMCL<br/>saved empty map]
+  B --> DET[object_detector.py<br/>scan minus map]
+  DET -->|/detected_markers| MIS[forklift_mission.py<br/>state machine]
+  B -->|camera| MIS
+  AMCL -->|map→odom| MIS
+  MIS -->|NavigateToPose| NAV[Nav2<br/>MPPI controller]
+  NAV -->|/cmd_vel| B
+  MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
+```
+
+---
+
+## 6. Robot design (`urdf/fork_bot.urdf.xacro`)
+
+- **Base.** Differential drive on the front wheels, with low-friction rear wheels acting as casters so turns don't skid. At spawn the robot fits inside a 0.5 m × 0.5 m footprint.
+- **Fork mechanism.** It has three actuators, each controlled by its own topic:
+  - The fork lifts up and down (`/fork_cmd`).
+  - The tines extend and retract (`/tine_cmd`). They fold back no narrower than the body, as on a real forklift.
+  - The jaws open and close (`/jaw_cmd`).
+  
+  The grip surfaces have a high friction coefficient so loads don't slip.
+- **LiDAR.** A `gpu_lidar` sits 0.35 m above the floor. It needs the `ogre2` render engine (with `ogre` every ray returns `range_min`).
+  - Its minimum range is 0.45 m, so the robot's own mast is never reported as an obstacle.
+  - The mast is a solid rail with no slit for the laser. The robot's body visuals carry a `visibility_flags` bit that the LiDAR's `visibility_mask` excludes, so the laser sees through the robot's own body while the GUI still draws it. A check script confirmed 0 self-hits.
+- **Camera.** It sits on top of the mast at 0.80 m, tilted 25° down and looking over the forks. That height lets it see the red sphere, which the LiDAR cannot.
+
+---
+
+## 7. Perception
+
+### LiDAR objects: map differencing (`object_detector.py`)
+1. The robot first maps the empty arena (walls, pillars and bay only).
+2. Each scan is projected into the map frame, using the TF at the scan's own timestamp. Without this, objects appear "smeared" during turns.
+3. Returns that land on cells the inflated static map marks as free must be new things, which means the target objects. Walls and pillars cancel out.
+4. Returns are clustered. A cluster is confirmed after 25 hits and forgotten after 5 s without one, which removes the short-lived phantoms at pillar edges.
+5. The detector publishes the confirmed objects' centres and sizes on `/detected_objects` and `/detected_markers`.
+
+### Red sphere: camera
+- The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
+- A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
+- Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
+---
+
+## 8. Mission (`forklift_mission.py`)
+
+```mermaid
+stateDiagram-v2
+  [*] --> WAIT
+  WAIT --> STAGE: target chosen
+  STAGE --> ALIGN --> OPEN --> APPROACH --> GRIP --> LIFT --> CARRY
+  CARRY --> CARRY_LINE --> CARRY_IN --> RELEASE --> WAIT
+  WAIT --> SEARCH_LIDAR: nothing seen
+  WAIT --> SEARCH_RED: laser objects done
+  SEARCH_RED --> CENTRE_RED --> STAGE_RED: far away or wall in the way
+  STAGE_RED --> SEARCH_RED
+  CENTRE_RED --> OPEN_RED --> APPROACH_RED --> CREEP_RED --> GRIP
+  WAIT --> HOME_NAV: all delivered
+  HOME_NAV --> HOME_IN --> HOME_ALIGN --> FINISHED
+```
+
+**Staging (Nav2).** The robot drives to a pose 0.95 m behind the object, forks facing it, on the line towards the bay mouth. Only a real `STATUS_SUCCEEDED` counts as arriving, so the robot can't "arrive" at an unreachable goal and grip thin air.
+
+**Approach.** The robot steers on the live detection, then holds its heading for the last 0.40 m, where the centre estimate jitters. If it hasn't reached the object after 35 s, it abandons it instead of gripping.
+
+**Grip and lift.**
+- **Blue sphere:** the fork is raised to the ball's equator before going in. Gripping lower makes the jaws act as a wedge and push the ball up onto the tines. The jaws then close slowly over 3.5 s, and the fork lifts another 4 cm.
+- **Small objects:** held near the tine tips, so the tines don't stick out past them. That lets them go right up to the bay's back wall.
+
+**Carry, without touching a pillar.**
+- **Planned route.** A* plans on the saved map with every pillar and wall grown by a margin: 0.65 m (0.75 m for the blue sphere). If no route fits, the margin is reduced step by step. The robot follows the route by pure pursuit (it aims at a point ahead on the route), so it rounds corners instead of spinning on the spot.
+- **Swing check.** Before any on-the-spot turn while carrying, the robot checks the whole sweep of the forks and load against the map. If the sweep would touch anything, it first backs straight out the way it came.
+- **Gentle driving.** Velocity and acceleration are ramped, and much lower for the blue sphere, so braking never throws the load out of the jaws.
+- **Scan avoidance.** The live scan adds a steering nudge away from anything ahead.
+
+**Bay entry and packing.**
+- The robot first goes to a point 2.2 m out on the bay's centre line, then drives straight down the line through the mouth, so it never cuts across a corner post.
+- The bay's depth (1.19 m) and back wall are measured from the map at startup.
+- Objects are packed from the back wall outwards: each one stops a small gap short of the previous one.
+
+**Release.**
+- **Small objects:** lower, open fully, then back out with the tines still extended.
+- **Blue sphere:** open the jaws first, then lower the empty fork. Lowering while still gripping pressed the ball into the floor and lifted the robot's front end.
+
+**Red sphere.**
+- It is centred in the image, and then its distance and map position are estimated.
+- If it's further than 1.6 m away, or the straight line to it crosses a wall (the camera can see it over the low bay walls), Nav2 first takes the robot, tines folded, to a clear spot 1.2 m away. That spot must have a clear straight run to the sphere.
+- The tines are extended only for the final approach.
+- If the robot sees the red sphere close by during any other task, it deals with it first, because neither the costmap nor the LiDAR can see it.
+
+**Return home.** Nav2 takes the robot to a point 0.8 m in front of the start pad. It then reverses onto the pad and squares up.
+
+---
+
+## 9. Navigation and localisation
+
+- **Map.** `slam_toolbox` was run once, with no objects in the arena, and the map was saved as `maps/arena_map.pgm/.yaml`.
+- **Localisation.** `map_server` with AMCL on that map. The motion noise is `alpha1–5 = 0.2`.
+- **Nav2.** It uses the MPPI controller with `PreferForwardCritic` disabled, because the robot often travels forks-first (its −X direction).
+- Nav2 is used only for long free-space legs: staging, the red-sphere detours and returning home. Once an object is held, it sits in front of the robot, and Nav2's costmap would treat it as an obstacle. So the approach, carry and release are direct `/cmd_vel` control.
+
+---
+
+## 10. Repository layout
+
+```
+my_bot_description/
+├── urdf/fork_bot.urdf.xacro      robot model, sensors, Gazebo plugins
+├── launch/
+│   ├── forklift_bay.launch.py    teacher's world + spawn forklift (layout, seed passed through)
+│   ├── slam.launch.py            mapping
+│   ├── localization.launch.py    map_server + AMCL on the saved map
+│   └── nav2.launch.py            Nav2 navigation stack
+├── config/
+│   ├── forklift_bridge.yaml      ROS <-> Gazebo topics
+│   ├── nav2_params.yaml
+│   └── slam_params.yaml
+├── maps/arena_map.{pgm,yaml}     empty-arena map
+├── meshes/
+├── object_detector.py            LiDAR object detection
+├── forklift_mission.py           autonomous mission
+└── forklift_teleop.py            keyboard teleoperation
+```
+
+---
+
+## 11. Testing
+
+Testing used the teacher's `bay_checker` (`/assessment/bay_status`), on both the fixed layout and random layouts (`layout:=random`).
+
+| Layout | Result | Notes |
+|---|---|---|
+| fixed | _x/3_ | |
+| random (seed _n_) | _x/3_ | |
+
+_Fill in from your own runs._
+
+---
+
+## 12. Known limitations
+
+- The bay position (`bay_x/y`, `bay_entry_x/y`) is given as a parameter, measured once from the saved map. It belongs to the arena, not to the objects.
+- `lidar_objects:=2` tells the mission how many objects the laser can see. The red sphere is always found by camera.
+- When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
+- The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
+- If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
+---
+
+## 13. Development history
+
+The project was developed iteratively over several sessions:
+1. Robot model, teleop and Gazebo bridge.
+2. SLAM mapping, then localisation with AMCL and Nav2.
+3. LiDAR object detection by map differencing.
+4. The mission state machine.
+5. Fixes found in testing: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the camera branch for the red sphere and its wall detour, bay packing, and returning home.
+
+Much of this work was done before the repository's commit history began, so early commits contain several of these stages at once. Later commits follow the changes one by one.
