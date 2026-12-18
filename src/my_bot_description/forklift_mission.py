@@ -51,7 +51,7 @@ from rclpy.action import ActionClient
 from rclpy.qos import qos_profile_sensor_data
 
 import numpy as np
-from std_msgs.msg import Float64, String
+from std_msgs.msg import Bool, Float64, String
 from geometry_msgs.msg import Twist, PoseStamped
 from nav_msgs.msg import Path
 from sensor_msgs.msg import LaserScan, Image
@@ -200,6 +200,10 @@ class Mission(Node):
         p("home_y", 0.0)           #   initialised here, so it is the origin
         p("home_yaw", 0.0)
         p("home_approach", 0.80)   # m - line up this far out, then reverse in
+        p("strip_width", 0.20)     # m - the yellow strip across the bay mouth
+        p("last_push", 0.12)       # m - the LAST object is pushed this far past
+                                   #   the strip's inner edge, nudging the others
+                                   #   deeper if needed, so it clearly counts
         p("bay_gap", 0.04)         # m - space left between objects in the bay,
                                    #   and between the first one and the wall
         p("tine_reach", 0.654)     # m - base_footprint to the extended tine
@@ -312,7 +316,7 @@ class Mission(Node):
                                     #   size: a distant ball hovers around 40 px
                                     #   and flickering in and out made the robot
                                     #   swing between searching and centring
-        p("red_hold_sec", 2.0)      # s - only give up on a lost blob after this
+        p("red_hold_sec", 6.0)      # s - only give up on a lost blob after this
         p("red_centre_tol", 0.07)   # fraction of image half-width
         p("red_grip_width", 0.26)   # blob this wide = close enough to grip
         p("red_turn_gain", 0.9)
@@ -356,6 +360,11 @@ class Mission(Node):
         p("fork_half_width", 0.22)  # m - half width of the fork assembly + load
         p("sweep_clearance", 0.05)  # m - margin kept from walls while turning
         p("backoff_limit", 25.0)    # s - most time spent backing out per carry
+        p("stage_timeout", 90.0)    # s - give up on a staging goal after this
+        p("stage_clearance", 0.55)  # m - staging spot this clear of pillars, so
+                                    #   the robot can turn there safely
+        p("approach_clearance", 0.32)  # m - the run in with the tines out
+                                    #   (half width 0.22 m) keeps this clear
         p("target_order", "nearest")   # "nearest" or "largest"
         p("stall_sec", 5.0)        # s - no progress for this long = arrived
         p("stall_dist", 0.06)      # m - movement below this counts as stalled
@@ -398,12 +407,19 @@ class Mission(Node):
         self.red_stages = 0        # Nav2 detours made to reach the red sphere
         self.red_goal = None       # staging pose for the red sphere
         self.backoff_used = 0.0    # s spent backing away from pillars this carry
+        self.spin_latch = False    # finishing a turn on the spot
+        self.stage_fails = []      # [(x, y, count)] failed staging attempts
+        self.spinning = False
+        self.stage_note = None     # last object we logged a staging detour for
 
         self.tfbuf = Buffer()
         self.tfl = TransformListener(self.tfbuf, self)
 
         self.create_subscription(MarkerArray, "/detected_markers", self.on_markers, 10)
         self.create_subscription(LaserScan, "/scan", self.on_scan, qos_profile_sensor_data)
+        # "Go Manual" button (mission_control.py): True hands the robot to teleop
+        self.manual = False
+        self.create_subscription(Bool, "/mission_manual", self.on_manual, 10)
         self.create_subscription(Image, "/camera/image_raw", self.on_image,
                                  qos_profile_sensor_data)
 
@@ -429,6 +445,28 @@ class Mission(Node):
                 objs.append((m.pose.position.x, m.pose.position.y,
                              max(0.05, m.scale.x / 2.0)))
         self.objects = objs
+
+    def on_manual(self, msg):
+        if msg.data and not self.manual:
+            self.manual = True
+            self.cancel_nav()
+            self.cur_lin = self.cur_ang = 0.0
+            self.pub_cmd.publish(Twist())
+            self.get_logger().warn("MANUAL control - mission paused, teleop has the robot")
+            self.pub_status.publish(String(data="MANUAL"))
+        elif not msg.data and self.manual:
+            # back to autonomy: start fresh from WAIT.  Anything already in the
+            # bay is recognised as delivered; whatever was being chased is
+            # simply picked again.
+            self.manual = False
+            self.target = None
+            self.red_mode = False
+            self.hold_override = None
+            self.nav_sent = False
+            self.plan = None
+            self.attempted = []
+            self.get_logger().warn("AUTO control - mission resumed")
+            self.go("WAIT")
 
     def on_scan(self, msg):
         self.scan = msg
@@ -546,6 +584,8 @@ class Mission(Node):
     def go(self, state):
         self.state = state
         self.t_state = self.now()
+        self.spin_latch = False    # each state decides its own turning
+        self.spinning = False
         msg = String()
         msg.data = state
         self.pub_status.publish(msg)
@@ -585,10 +625,32 @@ class Mission(Node):
             ux, uy, n = 1.0, 0.0, 1.0
         ux, uy = ux / n, uy / n
         d = self.g("standoff") + r
-        sx, sy = ox - ux * d, oy - uy * d
-        # forks must point along +u, and the forks are on base_link -X,
-        # so base_link +X points along -u
-        heading = math.atan2(uy, ux)
+        best = math.atan2(uy, ux)
+        # The ideal staging spot is straight behind the object on the line to
+        # the bay.  If that spot, or the straight run in with the tines out,
+        # passes close to a pillar or wall in the saved map, swing round the
+        # object in 15 degree steps until both are clear.
+        if self.map_blocked is not None:
+            spot = self.blocked_grid(self.g("stage_clearance"))
+            for k in (0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8, 10, -10, 12):
+                h = best + math.radians(15.0 * k)
+                cx, cy = ox - math.cos(h) * d, oy - math.sin(h) * d
+                if not self.grid_free(spot, cx, cy):
+                    continue
+                if not self.line_clear(cx, cy, ox, oy, self.g("approach_clearance"),
+                                       skip1=r + 0.05):
+                    continue
+                if k != 0 and self.stage_note != (round(ox, 1), round(oy, 1)):
+                    self.stage_note = (round(ox, 1), round(oy, 1))
+                    self.get_logger().info(
+                        "straight-behind staging spot is near a pillar - approaching "
+                        "from %+d deg instead" % (15 * k))
+                best = h
+                break
+        sx, sy = ox - math.cos(best) * d, oy - math.sin(best) * d
+        # forks must point along the approach, and the forks are on base_link
+        # -X, so base_link +X points the other way
+        heading = best
         base_yaw = wrap(heading + math.pi) if self.g("forks_first") else heading
         return sx, sy, base_yaw, heading
 
@@ -650,22 +712,38 @@ class Mission(Node):
             want = wrap(want + math.pi)
         err = wrap(want - ryaw)
 
-        if abs(err) > 0.60:
+        # Once a turn on the spot has started, finish it (down to 0.15 rad)
+        # before driving on.  Without this the robot turned a little, crept
+        # forward, needed to turn again, backed off for the pillar, and so on -
+        # rocking back and forth between two pillars with the big sphere.
+        if abs(err) > 0.60 or (self.spin_latch and abs(err) > 0.15):
+            self.spin_latch = True
+            self.spinning = True
+            turn_err = err
             # Turning on the spot swings the forks and the load through a
-            # circle the size of the fork reach.  If that would clip a pillar,
-            # back straight out first (the way the robot came in is clear).
+            # circle the size of the fork reach.  If the short way round would
+            # clip a pillar, try the long way round; if both would, back
+            # straight out first (the way the robot came in is clear).
             if (self.state in ("CARRY", "CARRY_LINE")
                     and self.backoff_used < self.g("backoff_limit")
-                    and self.fork_sweep_hits(rx, ry, ryaw, want)
-                    and self.behind_clear(rx, ry, ryaw)):
-                self.backoff_used += 0.1
-                self.get_logger().info(
-                    "forks would swing into a pillar - backing out before turning",
-                    throttle_duration_sec=3.0)
-                self.drive(-self.sgn * 0.06, 0.0)
-                return
-            self.drive(0.0, max(-tmax, min(tmax, 0.8 * err)))
+                    and self.fork_sweep_hits(rx, ry, ryaw, want)):
+                long_way = err - math.copysign(2.0 * math.pi, err)
+                if not self.fork_sweep_hits(rx, ry, ryaw, want, turn=long_way):
+                    turn_err = long_way
+                    self.get_logger().info(
+                        "turning the long way round to keep the load off a pillar",
+                        throttle_duration_sec=5.0)
+                elif self.behind_clear(rx, ry, ryaw):
+                    self.backoff_used += 0.1
+                    self.get_logger().info(
+                        "forks would swing into a pillar - backing out before turning",
+                        throttle_duration_sec=3.0)
+                    self.drive(-self.sgn * 0.06, 0.0)
+                    return
+            self.drive(0.0, max(-tmax, min(tmax, 0.8 * turn_err)))
             return
+        self.spin_latch = False
+        self.spinning = False
 
         bias = self.avoid_bias(sgn) if avoid else 0.0
         # ease forward speed off as the heading error grows, instead of
@@ -757,7 +835,8 @@ class Mission(Node):
         self.get_logger().info("bay is %.2f m deep from back wall to mouth" % depth)
         # build the collision grids now, not in the middle of a manoeuvre
         for c in (self.g("sweep_clearance"), self.g("red_path_clearance"),
-                  self.g("red_stage_clearance")):
+                  self.g("red_stage_clearance"), self.g("stage_clearance"),
+                  self.g("approach_clearance")):
             self.blocked_grid(c)
 
     def plan_route(self, rx, ry, gx, gy):
@@ -987,7 +1066,7 @@ class Mission(Node):
         self.go("STAGE_RED")
         return True
 
-    def fork_sweep_hits(self, rx, ry, yaw0, yaw1):
+    def fork_sweep_hits(self, rx, ry, yaw0, yaw1, turn=None):
         """Would turning on the spot from yaw0 to yaw1 swing the forks, or
         the load on them, into anything in the saved map?"""
         if self.map_blocked is None:
@@ -999,7 +1078,8 @@ class Mission(Node):
         half = self.g("fork_half_width")
         if self.target is not None:
             half = max(half, self.target[2] + 0.03)
-        turn = wrap(yaw1 - yaw0)
+        if turn is None:
+            turn = wrap(yaw1 - yaw0)
         n = max(1, int(abs(turn) / 0.05))
         for i in range(n + 1):
             a = yaw0 + turn * i / n
@@ -1033,7 +1113,9 @@ class Mission(Node):
     def stalled(self, rx, ry, limit):
         if self.last_xy is None:
             self.last_xy, self.last_move = (rx, ry), self.now()
-        if math.hypot(rx - self.last_xy[0], ry - self.last_xy[1]) > self.g("stall_dist"):
+        if math.hypot(rx - self.last_xy[0], ry - self.last_xy[1]) > self.g("stall_dist") \
+                or self.spinning:
+            # a deliberate turn on the spot is progress, not a stall
             self.last_xy, self.last_move = (rx, ry), self.now()
         return (self.now() - self.last_move) > limit
 
@@ -1046,6 +1128,8 @@ class Mission(Node):
     # ------------------------------------------------------------ main loop
 
     def tick(self):
+        if self.manual:
+            return            # teleop is driving; publish nothing at all
         rp = self.pose()
         if rp is None:
             return
@@ -1115,6 +1199,14 @@ class Mission(Node):
                 if self.send_nav(sx, sy, byaw):
                     self.nav_sent = True
                 return
+            if self.nav_result is None and self.elapsed() > self.g("stage_timeout"):
+                # Nav2 has been trying for too long - typically swaying back and
+                # forth near a goal it cannot settle on.  Give up on this goal.
+                self.get_logger().warn(
+                    "Nav2 could not reach the staging pose in %.0f s - cancelling"
+                    % self.g("stage_timeout"))
+                self.cancel_nav()
+                self.nav_result = "failed"
             if self.nav_result is not None:
                 if self.nav_result == "rejected":
                     # back off rather than hammering Nav2 ten times a second
@@ -1123,10 +1215,31 @@ class Mission(Node):
                     self.retry_at = self.now() + 3.0
                     return
                 if self.nav_result == "failed":
-                    self.get_logger().warn(
-                        "could not reach the staging pose - abandoning this target")
+                    # try the same object again a couple of times (Nav2 often
+                    # gets there on a second go, especially once AMCL has
+                    # settled), and only then give up on it
+                    tx, ty = self.target[0], self.target[1]
+                    n = 1
+                    for i, (fx, fy, c) in enumerate(self.stage_fails):
+                        if math.hypot(fx - tx, fy - ty) < 0.5:
+                            n = c + 1
+                            self.stage_fails[i] = (fx, fy, n)
+                            break
+                    else:
+                        self.stage_fails.append((tx, ty, 1))
                     self.stop()
                     self.target = None
+                    if n < 3:
+                        self.get_logger().warn(
+                            "could not reach the staging pose - will try again "
+                            "(%d of 3)" % n)
+                        self.attempted = [a for a in self.attempted
+                                          if math.hypot(a[0] - tx, a[1] - ty) > 0.5]
+                        self.retry_at = self.now() + 5.0
+                    else:
+                        self.get_logger().warn(
+                            "could not reach the staging pose 3 times - giving up "
+                            "on this object")
                     self.go("WAIT")
                     return
                 self.stop()
@@ -1240,6 +1353,7 @@ class Mission(Node):
                 self.last_move = self.now()
                 self.plan = None          # plan afresh for this carry
                 self.backoff_used = 0.0
+                self.spin_latch = False
                 self.go("CARRY")
 
         elif s == "CARRY":
@@ -1318,6 +1432,16 @@ class Mission(Node):
             beyond = self.g("tine_reach") - self.hold_dist(r)
             want = max(self.bay_fill + gap + r,            # clear of the last one
                        max(r, beyond) + gap)               # clear of the wall
+            delivered = self.lidar_delivered + (1 if self.red_done else 0)
+            if self.bay_len is not None and delivered >= 2:
+                # last object: make sure all of it is well past the yellow line
+                inner = self.bay_len - self.g("strip_width") - self.g("last_push")
+                if want + r > inner:
+                    if self.elapsed() < 0.15:
+                        self.get_logger().info(
+                            "last object - pushing it %.2f m further in so it is "
+                            "clearly past the yellow line" % (want + r - inner))
+                    want = max(max(r, beyond) + gap, inner - r)
             tx, ty = wx0 + ux * want, wy0 + uy * want
 
             cx, cy = self.carried_xy(rx, ry, ryaw)
@@ -1444,12 +1568,17 @@ class Mission(Node):
             if age > self.g("red_hold_sec"):
                 self.go("SEARCH_RED")
                 return
-            if age > 0.3:
-                # missed a frame or two: hold still rather than turning on an
-                # old offset, and rather than dropping back to the sweep
-                self.stop()
-                return
             off = self.red[1] * self.g("bearing_sign")
+            if age > 0.3:
+                # Lost it for a moment.  This happens when the sweep's own
+                # momentum carries a ball that was seen at the edge of the
+                # frame back out of view.  Stopping here (as before) left it
+                # out of view until the 2 s timeout sent the robot back to the
+                # sweep, which turns the other way - so it swung from side to
+                # side for ever.  Instead keep turning slowly towards where
+                # it was last seen, which brings it straight back into frame.
+                self.drive(0.0, -0.20 if off > 0 else 0.20)
+                return
             if abs(off) <= self.g("red_centre_tol"):
                 self.stop()
                 if self.red_needs_detour(rx, ry, ryaw):
