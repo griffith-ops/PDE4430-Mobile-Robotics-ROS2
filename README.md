@@ -34,29 +34,65 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 ---
 
+
 ## Contents
 
-- **[1. What it does](#1-what-it-does)**
-    - [The three target objects](#the-three-target-objects)
-- **[2. Rule compliance: no ground truth](#2-rule-compliance-no-ground-truth)**
-- **[3. Requirements](#3-requirements)**
-    - [Get the code and build](#get-the-code-and-build)
-- **[4. Running the full mission](#4-running-the-full-mission)**
-    - [Quick start: one command](#quick-start-one-command)
-    - [Step by step (manual)](#step-by-step-manual)
-- **[5. System overview](#5-system-overview)**
-- **[6. Robot design (urdf/fork_bot.urdf.xacro)](#6-robot-design-urdffork_boturdfxacro)**
-    - [Dimensions](#dimensions)
-    - [Photos](#photos)
-- **[7. Perception](#7-perception)**
-    - [LiDAR objects: map differencing (object_detector.py)](#lidar-objects-map-differencing-object_detectorpy)
-    - [Red sphere: camera](#red-sphere-camera)
-- **[8. Mission (forklift_mission.py)](#8-mission-forklift_missionpy)**
-- **[9. Navigation and localisation](#9-navigation-and-localisation)**
-- **[10. Repository layout](#10-repository-layout)**
-- **[11. Testing](#11-testing)**
-- **[12. Known limitations](#12-known-limitations)**
-- **[13. Development history](#13-development-history)**
+<p align="center">
+  <a href="#quick-start-one-command"><img src="https://img.shields.io/badge/⚡%20Quick%20start-one%20command-F2C200?style=for-the-badge&labelColor=121212" alt="Quick start"></a>
+  <a href="#6-robot-design-urdffork_boturdfxacro"><img src="https://img.shields.io/badge/🤖%20Robot-design-F2C200?style=for-the-badge&labelColor=121212" alt="Robot design"></a>
+  <a href="#8-mission-forklift_missionpy"><img src="https://img.shields.io/badge/🧠%20Mission-logic-F2C200?style=for-the-badge&labelColor=121212" alt="Mission logic"></a>
+  <a href="#11-testing"><img src="https://img.shields.io/badge/✅%20Testing-results-F2C200?style=for-the-badge&labelColor=121212" alt="Testing"></a>
+</p>
+
+<table>
+<tr><th width="33%">🧭&nbsp;&nbsp;Overview</th><th width="33%">🚀&nbsp;&nbsp;Get started</th><th width="33%">🤖&nbsp;&nbsp;The robot</th></tr>
+<tr><td valign="top">
+
+<b><a href="#1-what-it-does">1&nbsp;·&nbsp;What it does</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#the-three-target-objects">The three target objects</a></sub><br>
+<b><a href="#2-rule-compliance-no-ground-truth">2&nbsp;·&nbsp;Rule compliance: no ground truth</a></b>
+
+</td><td valign="top">
+
+<b><a href="#3-requirements">3&nbsp;·&nbsp;Requirements</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#get-the-code-and-build">Get the code and build</a></sub><br>
+<b><a href="#4-running-the-full-mission">4&nbsp;·&nbsp;Running the full mission</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#quick-start-one-command">Quick start: one command</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#step-by-step-manual">Step by step (manual)</a></sub>
+
+</td><td valign="top">
+
+<b><a href="#6-robot-design-urdffork_boturdfxacro">6&nbsp;·&nbsp;Robot design</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#dimensions">Dimensions</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#photos">Photos</a></sub><br>
+<b><a href="#7-perception">7&nbsp;·&nbsp;Perception</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#lidar-objects-map-differencing-object_detectorpy">LiDAR objects: map differencing</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#red-sphere-camera">Red sphere: camera</a></sub>
+
+</td></tr>
+<tr><th width="33%">🧠&nbsp;&nbsp;How it works</th><th width="33%">📁&nbsp;&nbsp;Project</th><th width="33%">🎬&nbsp;&nbsp;Demo</th></tr>
+<tr><td valign="top">
+
+<b><a href="#5-system-overview">5&nbsp;·&nbsp;System overview</a></b><br>
+<b><a href="#8-mission-forklift_missionpy">8&nbsp;·&nbsp;Mission</a></b><br>
+<b><a href="#9-navigation-and-localisation">9&nbsp;·&nbsp;Navigation and localisation</a></b>
+
+</td><td valign="top">
+
+<b><a href="#10-repository-layout">10&nbsp;·&nbsp;Repository layout</a></b><br>
+<b><a href="#11-testing">11&nbsp;·&nbsp;Testing</a></b><br>
+<b><a href="#12-known-limitations">12&nbsp;·&nbsp;Known limitations</a></b><br>
+<b><a href="#13-development-history">13&nbsp;·&nbsp;Development history</a></b>
+
+</td><td valign="top">
+
+<b><a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link">▶&nbsp;Watch the 5-minute video</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ full autonomous run, random layout</sub><br>
+<b><a href="#quick-start-one-command">⚡&nbsp;Run it yourself</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ one command</sub>
+
+</td></tr>
+</table>
 
 ---
 
@@ -93,6 +129,7 @@ The mission runs with no human input from start to finish:
 <td align="center"><img src="src/my_bot_description/Photos/red-sphere.png" width="260"><br><b>Small red sphere</b><br>Ø 200 mm</td>
 </tr></table>
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -112,6 +149,7 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
@@ -139,6 +177,7 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
@@ -219,6 +258,7 @@ To drive the robot by hand, run `python3 forklift_teleop.py` (keyboard control o
 
 The map was built once with `slam.launch.py`, with the objects removed, and saved to `maps/arena_map.yaml`.
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -242,6 +282,7 @@ flowchart LR
   NAV -->|/cmd_vel| B
   MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
 ```
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
@@ -295,6 +336,7 @@ flowchart LR
 
 ![Teleop](src/my_bot_description/Photos/teleop-functions.png)
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -312,6 +354,7 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
@@ -377,6 +420,7 @@ The biggest object goes in first because it needs the most room. Putting it at t
 
 **Return home.** Nav2 takes the robot to a point 0.8 m in front of the start pad. It then reverses onto the pad and squares up.
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -387,6 +431,7 @@ The biggest object goes in first because it needs the most room. Putting it at t
 - **Localisation.** `map_server` with AMCL on that map. The motion noise is `alpha1–5 = 0.2`.
 - **Nav2.** It uses the MPPI controller with `PreferForwardCritic` disabled, because the robot often travels forks-first (its −X direction).
 - Nav2 is used only for long free-space legs: staging, the red-sphere detours and returning home. Once an object is held, it sits in front of the robot, and Nav2's costmap would treat it as an obstacle. So the approach, carry and release are direct `/cmd_vel` control.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
@@ -417,6 +462,7 @@ my_bot_description/
 └── Photos/                       screenshots and the thumbnail used in this README
 ```
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -432,6 +478,7 @@ Testing used the teacher's `bay_checker` (`/assessment/bay_status`), on both the
 
 _Fill in from your own runs._
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -443,6 +490,7 @@ _Fill in from your own runs._
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
