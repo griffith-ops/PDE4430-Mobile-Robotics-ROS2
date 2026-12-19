@@ -6,9 +6,9 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 - It carries each one into the loading bay, past the yellow line.
 - It then reverses back onto its start pad.
 
-> **Student:** _your name / student number_
-> **Demo video:** _link_
-> **Repository:** _link_
+> **Student:** Griffith Arambhan (M01144663)
+> **Demo video (5 min):** [Watch on Google Drive](https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link)
+> **Repository:** [github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2](https://github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2)
 
 ---
 
