@@ -37,6 +37,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 
 
+
 ## Contents
 
 <p align="center">
@@ -82,6 +83,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#safety-nets">Safety nets</a></sub><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#returning-to-the-start-pad">Returning to the start pad</a></sub><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#manual-control-go-manual">Manual control: GO MANUAL</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#bay-counter-traffic-light">Bay counter: traffic light</a></sub><br>
 <b><a href="#9-navigation-and-localisation">9&nbsp;·&nbsp;Navigation and localisation</a></b><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#costmap">Costmap</a></sub><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#global-and-local-planners">Global and local planners</a></sub>
@@ -142,6 +144,7 @@ The mission runs with no human input from start to finish:
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -161,6 +164,7 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
 
 
 
@@ -191,6 +195,7 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
 
 
 
@@ -277,6 +282,7 @@ The map was built once with `slam.launch.py`, with the objects removed, and save
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -300,6 +306,7 @@ flowchart LR
   NAV -->|/cmd_vel| B
   MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
 ```
+
 
 
 
@@ -360,6 +367,7 @@ flowchart LR
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -377,6 +385,7 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
 
 
 
@@ -475,11 +484,31 @@ Once all three objects are delivered, the mission:
 
 ### Manual control: GO MANUAL
 
+<p align="center"><img src="src/my_bot_description/Photos/control-panel.png" alt="Forklift control panel showing AUTO mode, the mission state and the GO MANUAL button" width="45%"></p>
+
 A small control panel (`mission_control.py`) floats on top of Gazebo. It shows the mode (**AUTO** or **MANUAL**) and the mission's current state.
 
 - **GO MANUAL** pauses the mission at once: it cancels any Nav2 goal and stops sending drive commands. Keyboard teleop then opens in a new terminal window.
 - **BACK TO AUTO** closes the teleop window and resumes the mission from its WAIT state. Objects already in the bay count as delivered.
 
+
+
+
+### Bay counter: traffic light
+
+<p align="center"><img src="src/my_bot_description/Photos/traffic-light.png" alt="Traffic-light bay counter on top of the loading bay wall in Gazebo" width="55%"></p>
+
+A traffic light stands on top of the loading bay's back wall in Gazebo, so you can see the score at a glance during a run. It has one lamp for each object:
+
+| Lamp | Object |
+|---|---|
+| 🔵 **Blue** (top) | large blue sphere |
+| 🟢 **Green** (middle) | green cylinder |
+| 🔴 **Red** (bottom) | small red sphere |
+
+All three lamps start **dim**. A lamp **lights up** as soon as its object is delivered into the bay past the yellow line, so after a full run all three are lit. The order they light up in shows the order the robot delivered the objects.
+
+The light is driven by `bay_counter_display.py`. It reads `/assessment/bay_status` from the provided `bay_checker` and draws the light with Gazebo markers. It also shows "Objects in bay: n / 3" as text in RViz. **It is for display only:** the robot never reads it, so the mission still uses no ground truth.
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -528,6 +557,7 @@ The **global costmap** covers the whole arena, built from the saved map, and is 
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -560,6 +590,7 @@ my_bot_description/
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -578,6 +609,7 @@ _Fill in from your own runs._
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -589,6 +621,7 @@ _Fill in from your own runs._
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
 
 
 
@@ -616,6 +649,7 @@ The dates above are the creation dates of the files for each stage, taken from m
 The code was only pushed to GitHub near the deadline: the first commit is dated **17 Dec 2026** (31 commits so far). For that reason the early commits contain several of the stages above at once, and only the later commits show changes one by one. The commit dates show when the work was uploaded, not when it was done.
 
 Problems found in testing and fixed along the way: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the red-sphere camera search, bay packing, staging time-outs and returning home.
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
