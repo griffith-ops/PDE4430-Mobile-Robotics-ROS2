@@ -104,6 +104,44 @@ source install/setup.bash
 
 ## 4. Running the full mission
 
+### Quick start: one command
+
+The whole system starts from one launch file, `mission_all.launch.py`. It opens every other part in order, and each part waits until the one before it is ready:
+
+```bash
+cd ~/pde4430_ws && source install/setup.bash
+ros2 launch my_bot_description mission_all.launch.py layout:=random
+```
+
+| Order | What starts | Starts when |
+|---|---|---|
+| 1 | Gazebo world + forklift, spawned on the start pad | immediately |
+| 2 | Bay checker + traffic-light counter (marking display only) | after 12 s |
+| 3 | Localisation: `map_server` + AMCL on the saved map | after 12 s |
+| 4 | Start-pad pose sent to AMCL, repeated until AMCL confirms it | once AMCL is running |
+| 5 | Nav2 + RViz | after 20 s |
+| 6 | Object detector | once the start pose is set and Nav2 is ready |
+| 7 | Mission | 15 s after Nav2 is ready |
+| 8 | Control panel: **GO MANUAL** / **BACK TO AUTO** | with the mission |
+
+| Option | Default | Effect |
+|---|---|---|
+| `layout:=fixed` / `layout:=random` | `fixed` | object layout from the teacher's world |
+| `seed:=N` | `-1` | repeatable random layout (`-1` = new every run) |
+| `rviz:=false` | `true` | run without RViz |
+| `checker:=false` | `true` | no bay checker or traffic light |
+| `control:=false` | `true` | no control panel |
+
+**Ctrl+C** in that terminal stops everything. To watch the official count, run `ros2 topic echo /assessment/bay_status` in a second terminal.
+
+Optional shortcut: add this line to `~/.bashrc` once, and every run becomes `forklift layout:=random`. It also cleans up anything left from a previous run.
+
+```bash
+alias forklift="pkill -f ros2; pkill -f gz; pkill -f ruby; pkill -f forklift_mission; pkill -f object_detector; pkill -f forklift_teleop; pkill -f mission_control; ros2 daemon stop; ros2 daemon start; source ~/pde4430_ws/install/setup.bash; ros2 launch my_bot_description mission_all.launch.py"
+```
+
+### Step by step (manual)
+
 Open each step in its own terminal, and run `source ~/pde4430_ws/install/setup.bash` in each one first.
 
 ```bash
@@ -306,6 +344,7 @@ The biggest object goes in first because it needs the most room. Putting it at t
 my_bot_description/
 ├── urdf/fork_bot.urdf.xacro      robot model, sensors, Gazebo plugins
 ├── launch/
+│   ├── mission_all.launch.py     ONE command: starts everything below in order
 │   ├── forklift_bay.launch.py    teacher's world + spawn forklift (layout, seed passed through)
 │   ├── slam.launch.py            mapping
 │   ├── localization.launch.py    map_server + AMCL on the saved map
@@ -318,7 +357,10 @@ my_bot_description/
 ├── meshes/
 ├── object_detector.py            LiDAR object detection
 ├── forklift_mission.py           autonomous mission
-└── forklift_teleop.py            keyboard teleoperation
+├── forklift_teleop.py            keyboard teleoperation
+├── mission_control.py            control panel: GO MANUAL / BACK TO AUTO
+├── bay_counter_display.py        traffic-light counter on the bay wall (display only)
+└── Photos/                       screenshots and the thumbnail used in this README
 ```
 
 ---
