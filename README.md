@@ -6,9 +6,37 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 - It carries each one into the loading bay, past the yellow line.
 - It then reverses back onto its start pad.
 
-> **Student:** Griffith Arambhan (M01144663)
-> **Demo video (5 min):** [Watch on Google Drive](https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link)
-> **Repository:** [github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2](https://github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2)
+<p align="center">
+  <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link" title="Watch the 5-minute demo">
+    <img src="src/my_bot_description/Photos/Thumbnail.png" alt="PDE4430 Mobile Robotics coursework - autonomous forklift (click to watch the demo)" width="90%">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link">
+    <img src="https://readme-typing-svg.demolab.com?font=Space+Grotesk&weight=600&size=24&duration=2800&pause=900&color=F2C200&center=true&vCenter=true&width=720&lines=Autonomous+forklift+in+ROS+2+%2B+Gazebo;Finds+3+objects+with+LiDAR+%2B+camera;Delivers+them+past+the+yellow+line;Never+touches+a+pillar;Parks+itself+back+on+the+start+pad" alt="What the forklift does">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link">
+    <img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20the%205--min%20demo-Google%20Drive-F2C200?style=for-the-badge&logo=googledrive&logoColor=black&labelColor=121212" alt="Watch the 5-minute demo">
+  </a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/ROS%202-Jazzy-22314E?style=flat-square&logo=ros&logoColor=white" alt="ROS 2 Jazzy">
+  <img src="https://img.shields.io/badge/Gazebo-Harmonic-F58113?style=flat-square" alt="Gazebo Harmonic">
+  <img src="https://img.shields.io/badge/Nav2-MPPI-1E88E5?style=flat-square" alt="Nav2">
+  <img src="https://img.shields.io/badge/SLAM-slam__toolbox-2E7D32?style=flat-square" alt="SLAM Toolbox">
+  <img src="https://img.shields.io/badge/RViz-2-7B1FA2?style=flat-square" alt="RViz 2">
+  <img src="https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 24.04">
+</p>
+
+<p align="center">
+  <b>Griffith Arambhan</b> &nbsp;·&nbsp; M01144663 &nbsp;·&nbsp; <a href="https://github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2">GitHub repository</a>
+</p>
 
 ---
 
