@@ -36,6 +36,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 
 
+
 ## Contents
 
 <p align="center">
@@ -90,7 +91,8 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 <b><a href="#10-repository-layout">10&nbsp;·&nbsp;Repository layout</a></b><br>
 <b><a href="#11-testing">11&nbsp;·&nbsp;Testing</a></b><br>
 <b><a href="#12-known-limitations">12&nbsp;·&nbsp;Known limitations</a></b><br>
-<b><a href="#13-development-history">13&nbsp;·&nbsp;Development history</a></b>
+<b><a href="#13-development-history">13&nbsp;·&nbsp;Development history</a></b><br>
+<b><a href="#14-acknowledgement-of-ai-use">14&nbsp;·&nbsp;Acknowledgement of AI use</a></b>
 
 </td><td valign="top">
 
@@ -139,6 +141,7 @@ The mission runs with no human input from start to finish:
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -158,6 +161,7 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
 
 
 
@@ -187,6 +191,7 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
 
 
 
@@ -271,6 +276,7 @@ The map was built once with `slam.launch.py`, with the objects removed, and save
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -294,6 +300,7 @@ flowchart LR
   NAV -->|/cmd_vel| B
   MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
 ```
+
 
 
 
@@ -352,6 +359,7 @@ flowchart LR
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -369,6 +377,7 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
 
 
 
@@ -472,6 +481,7 @@ A small control panel (`mission_control.py`) floats on top of Gazebo. It shows t
 - **BACK TO AUTO** closes the teleop window and resumes the mission from its WAIT state. Objects already in the bay count as delivered.
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -517,6 +527,7 @@ The **global costmap** covers the whole arena, built from the saved map, and is 
 - **Localisation:** AMCL compares each laser scan with the saved map to keep the robot's position correct. The launch file sends the start-pad pose and repeats it until AMCL confirms it.
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -548,6 +559,7 @@ my_bot_description/
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -565,6 +577,7 @@ _Fill in from your own runs._
 
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -576,6 +589,7 @@ _Fill in from your own runs._
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
 
 
 
@@ -593,3 +607,26 @@ The project was developed iteratively over several sessions:
 5. Fixes found in testing: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the camera branch for the red sphere and its wall detour, bay packing, and returning home.
 
 Much of this work was done before the repository's commit history began, so early commits contain several of these stages at once. Later commits follow the changes one by one.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
+---
+
+## 14. Acknowledgement of AI use
+
+I used generative AI (Anthropic's Claude) as an additional tool during this project, alongside lecture material, the ROS 2 / Nav2 / Gazebo documentation and my own testing. All design decisions, testing and the final submission are my own.
+
+**My work**
+- Chose the overall approach: a forklift that finds objects with LiDAR and camera only, with no ground-truth poses.
+- Designed the forklift body, wheels, fork carriage and tines in Autodesk Fusion 360 and brought them into the URDF.
+- Ran every test in Gazebo, recorded what went wrong (screenshots and screen recordings) and decided what had to change. Examples: the blue-sphere release sequence, never touching a pillar, pushing the last object past the yellow line, the spawn position.
+- Specified the extra features (one-command launch, traffic-light counter on the bay wall, GO MANUAL control panel) and accepted or rejected each change after testing it.
+- Tuned the values against the simulation, integrated everything in my workspace and managed the GitHub repository.
+- Recorded and narrated the demo video.
+
+**What AI helped with**
+- Drafting and debugging parts of the Python code (mission state machine, launch file, display and control-panel nodes) from my descriptions of the behaviour I wanted and the problems I saw.
+- Explaining ROS 2 / Nav2 concepts and error messages.
+- Drafting and formatting this README, the video thumbnail and the voice-over script.
+
+Every AI suggestion was reviewed, run and tested by me before it was kept. Many were changed or rejected after testing, and I am responsible for the final code and documentation.
