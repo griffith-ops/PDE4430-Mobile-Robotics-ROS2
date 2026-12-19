@@ -113,7 +113,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 | Object | Size | How it is found | How it is carried |
 |---|---|---|---|
 | Large blue sphere | Ø 600 mm | LiDAR (map differencing) | Fork raised to the ball's equator, gripped between the jaw pads, slow and low-acceleration carry |
-| Green cylinder | Ø ~180 mm | LiDAR (map differencing) | Held at the tine tips |
+| Green cylinder | Ø 200 mm × 400 mm | LiDAR (map differencing) | Held at the tine tips |
 | Small red sphere | Ø 200 mm | **Camera only**: it sits below the 350 mm laser plane | Visual servoing, then held at the tine tips |
 
 The mission runs with no human input from start to finish:
@@ -400,15 +400,29 @@ flowchart LR
 stateDiagram-v2
   [*] --> WAIT
   WAIT --> STAGE: target chosen
-  STAGE --> ALIGN --> OPEN --> APPROACH --> GRIP --> LIFT --> CARRY
-  CARRY --> CARRY_LINE --> CARRY_IN --> RELEASE --> WAIT
+  STAGE --> ALIGN
+  ALIGN --> OPEN
+  OPEN --> APPROACH
+  APPROACH --> GRIP
+  GRIP --> LIFT
+  LIFT --> CARRY
+  CARRY --> CARRY_LINE
+  CARRY_LINE --> CARRY_IN
+  CARRY_IN --> RELEASE
+  RELEASE --> WAIT
   WAIT --> SEARCH_LIDAR: nothing seen
   WAIT --> SEARCH_RED: laser objects done
-  SEARCH_RED --> CENTRE_RED --> STAGE_RED: far away or wall in the way
+  SEARCH_RED --> CENTRE_RED
+  CENTRE_RED --> STAGE_RED: far away or wall in the way
   STAGE_RED --> SEARCH_RED
-  CENTRE_RED --> OPEN_RED --> APPROACH_RED --> CREEP_RED --> GRIP
+  CENTRE_RED --> OPEN_RED
+  OPEN_RED --> APPROACH_RED
+  APPROACH_RED --> CREEP_RED
+  CREEP_RED --> GRIP
   WAIT --> HOME_NAV: all delivered
-  HOME_NAV --> HOME_IN --> HOME_ALIGN --> FINISHED
+  HOME_NAV --> HOME_IN
+  HOME_IN --> HOME_ALIGN
+  HOME_ALIGN --> FINISHED
 ```
 
 **Staging (Nav2).** The robot drives to a pose 0.95 m behind the object, forks facing it, on the line towards the bay mouth. Only a real `STATUS_SUCCEEDED` counts as arriving, so the robot can't "arrive" at an unreachable goal and grip thin air.
