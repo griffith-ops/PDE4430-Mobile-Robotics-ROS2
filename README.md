@@ -35,6 +35,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 ---
 
 
+
 ## Contents
 
 <p align="center">
@@ -75,7 +76,14 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 <b><a href="#5-system-overview">5&nbsp;·&nbsp;System overview</a></b><br>
 <b><a href="#8-mission-forklift_missionpy">8&nbsp;·&nbsp;Mission</a></b><br>
-<b><a href="#9-navigation-and-localisation">9&nbsp;·&nbsp;Navigation and localisation</a></b>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#how-close-the-robot-gets">How close the robot gets</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#loading-order">Loading order</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#safety-nets">Safety nets</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#returning-to-the-start-pad">Returning to the start pad</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#manual-control-go-manual">Manual control: GO MANUAL</a></sub><br>
+<b><a href="#9-navigation-and-localisation">9&nbsp;·&nbsp;Navigation and localisation</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#costmap">Costmap</a></sub><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#global-and-local-planners">Global and local planners</a></sub>
 
 </td><td valign="top">
 
@@ -130,6 +138,7 @@ The mission runs with no human input from start to finish:
 </tr></table>
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -149,6 +158,7 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -177,6 +187,7 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -259,6 +270,7 @@ To drive the robot by hand, run `python3 forklift_teleop.py` (keyboard control o
 The map was built once with `slam.launch.py`, with the objects removed, and saved to `maps/arena_map.yaml`.
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -282,6 +294,7 @@ flowchart LR
   NAV -->|/cmd_vel| B
   MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
 ```
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -337,6 +350,7 @@ flowchart LR
 ![Teleop](src/my_bot_description/Photos/teleop-functions.png)
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -354,6 +368,7 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -396,18 +411,6 @@ stateDiagram-v2
 - The bay's depth (1.19 m) and back wall are measured from the map at startup.
 - Objects are packed from the back wall outwards: each one stops a small gap short of the previous one.
 
-**Loading order.** With `target_order:=largest` the objects go into the bay in this order:
-
-| Order | Object | Why | Where it ends up |
-|---|---|---|---|
-| 1 | Large blue sphere | Largest LiDAR object, fetched first | Deepest, against the back wall |
-| 2 | Green cylinder | Remaining LiDAR object | Just in front of the sphere |
-| 3 | Small red sphere | Camera hunt starts only after both LiDAR objects are delivered | In front of the others, inside the yellow line |
-
-The biggest object goes in first because it needs the most room. Putting it at the back leaves the space nearest the yellow line for the two small objects, which fit side by side or in front of it. Each object stops a small gap (`bay_gap`, 4 cm) short of the one before. The mission tracks how much of the bay depth is already used (`bay_fill`), so it never pushes an earlier object out.
-
-**Exception:** if the camera sees the red sphere close by while the robot is on its way to another object, the robot cancels that goal and deals with the red sphere first. The red sphere is below the laser plane, so neither Nav2 nor the scan avoidance can see it, and driving on would mean driving into it. The LiDAR target is handed back and fetched afterwards. With `target_order:=nearest` the LiDAR objects are taken nearest-first instead.
-
 **Release.**
 - **Small objects:** lower, open fully, then back out with the tines still extended.
 - **Blue sphere:** open the jaws first, then lower the empty fork. Lowering while still gripping pressed the ball into the floor and lifted the robot's front end.
@@ -418,7 +421,54 @@ The biggest object goes in first because it needs the most room. Putting it at t
 - The tines are extended only for the final approach.
 - If the robot sees the red sphere close by during any other task, it deals with it first, because neither the costmap nor the LiDAR can see it.
 
-**Return home.** Nav2 takes the robot to a point 0.8 m in front of the start pad. It then reverses onto the pad and squares up.
+
+
+
+### How close the robot gets
+
+| Situation | Distance kept |
+|---|---|
+| **Nav2 driving** (staging, detours, going home) | Robot treated as a circle of radius `robot_radius`; it also avoids the costmap's inflation zone where it can (see the Costmap section) |
+| **Staging spot** before a pickup | Robot centre at least **0.55 m** from any pillar or wall. If the spot straight behind the object is too close, it tries other approach angles in 15° steps |
+| **Run in with the tines out** | The straight line to the object stays **0.32 m** clear on each side |
+| **Carrying** (own planned route) | Robot centre **0.65 m** from pillars and walls, **0.75 m** with the big sphere. In tight spots this drops in 0.10 m steps, never below 0.35 m (0.45 m with the sphere) |
+| **Turning on the spot** with a load | The whole swing of forks and load stays **5 cm** clear. If not, it turns the long way round, or backs straight out first |
+| **Scan avoidance** while carrying | Starts steering away from anything within **1.15 m** ahead |
+| **Inside the bay** | No avoidance: it enters on the centre line from 2.2 m out. The first object stops **4 cm** from the back wall, each later one 4 cm from the one before |
+| **Last object** | Pushed in until its whole footprint is **12 cm** past the yellow line's inner edge |
+
+### Loading order
+
+The order is not random. It follows a fixed rule, applied to what the sensors can see at that moment.
+
+- **Normally: blue sphere → green cylinder → red sphere.** With `target_order:=largest` the robot takes the biggest LiDAR object it has confirmed. The red sphere is invisible to the LiDAR, so the camera hunt starts only after both LiDAR objects are delivered.
+- **The red sphere seen close by** while heading somewhere else: the robot cancels that goal and handles the red sphere first, because neither the laser nor Nav2 can see it. The other object is fetched afterwards. (This happens in the demo video.)
+- **The blue sphere not seen yet**, for example hidden behind a pillar: the cylinder goes first.
+- **An object that can't be reached:** retried up to 3 times (below), then skipped.
+
+### Safety nets
+
+- **Staging timeout:** if Nav2 hasn't reached a staging spot within **90 s**, the goal is cancelled and retried after 5 s, up to **3 times**.
+- **Approach timeout:** if the object isn't reached within **35 s**, the robot gives up instead of gripping thin air.
+- **Only real arrivals count:** a Nav2 goal must report `STATUS_SUCCEEDED`.
+- **Stall checks:** if the robot stops making progress while carrying, it moves on to the next stage. Turning on the spot doesn't count as a stall.
+- **Turns are finished before driving on**, so it never creeps forward halfway through a turn near a pillar.
+
+### Returning to the start pad
+
+Once all three objects are delivered, the mission:
+
+1. lowers the fork, folds the tines and sets the jaws to rest;
+2. sends Nav2 to a point **0.8 m** in front of the start pad, facing out;
+3. reverses straight onto the pad, slowing as it arrives (at most 0.08 m/s);
+4. turns on the spot to square up with the pad, and logs `parked on the start pad`.
+
+### Manual control: GO MANUAL
+
+A small control panel (`mission_control.py`) floats on top of Gazebo. It shows the mode (**AUTO** or **MANUAL**) and the mission's current state.
+
+- **GO MANUAL** pauses the mission at once: it cancels any Nav2 goal and stops sending drive commands. Keyboard teleop then opens in a new terminal window.
+- **BACK TO AUTO** closes the teleop window and resumes the mission from its WAIT state. Objects already in the bay count as delivered.
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -431,6 +481,39 @@ The biggest object goes in first because it needs the most room. Putting it at t
 - **Localisation.** `map_server` with AMCL on that map. The motion noise is `alpha1–5 = 0.2`.
 - **Nav2.** It uses the MPPI controller with `PreferForwardCritic` disabled, because the robot often travels forks-first (its −X direction).
 - Nav2 is used only for long free-space legs: staging, the red-sphere detours and returning home. Once an object is held, it sits in front of the robot, and Nav2's costmap would treat it as an obstacle. So the approach, carry and release are direct `/cmd_vel` control.
+
+
+
+### Costmap
+
+<p align="center"><img src="src/my_bot_description/Photos/costmap.png" alt="Nav2 global costmap of the arena in RViz" width="80%"></p>
+
+Nav2 turns the saved map into a **costmap**: every cell gets a cost that says how risky it is for the robot's centre to be there. In RViz (Map display, colour scheme `costmap`) the colours read:
+
+| Colour | Meaning |
+|---|---|
+| **Dark purple outline** | the wall or pillar itself, from the map (lethal) |
+| **Cyan** | the robot's centre here means its body would touch the obstacle (inscribed). Nav2 never plans through it |
+| **Pink → purple → blue fade** | allowed, but costly. The closer to an obstacle, the higher the cost, so Nav2 prefers the grey areas |
+| **Grey** | free space, no extra cost |
+| **Red dots** | the live LiDAR scan |
+
+| Setting (from `config/nav2_params.yaml`) | Global costmap | Local costmap |
+|---|---|---|
+| `robot_radius`: the robot treated as a circle | 0.28 m | 0.28 m |
+| `inflation_radius`: how far the cost fades out | 0.7 m | 0.7 m |
+| `cost_scaling_factor`: how fast it fades (higher = steeper) | 3.0 | 3.0 |
+| `resolution`: cell size | 0.05 m | 0.05 m |
+| Size | whole saved map | 3 m × 3 m window that moves with the robot |
+
+The **global costmap** covers the whole arena, built from the saved map, and is used to plan routes. The **local costmap** is a small window around the robot, rebuilt from the live laser scan, and is used to steer around anything new.
+
+### Global and local planners
+
+- **Global planner:** `NavfnPlanner` plans a route across the global costmap from the robot to the goal (staging spots, red-sphere detours, the start pad).
+- **Local controller:** `MPPIController` follows that route, sampling many possible velocity commands each cycle and picking the one that stays on the path and out of the costly cells. `PreferForwardCritic` is off, because the robot often drives forks-first.
+- **While carrying an object** Nav2 is not used: the held object would show up as an obstacle right in front of the robot. The mission plans its own route instead (A* on the saved map, below), and follows it with pure pursuit.
+- **Localisation:** AMCL compares each laser scan with the saved map to keep the robot's position correct. The launch file sends the start-pad pose and repeats it until AMCL confirms it.
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -463,6 +546,7 @@ my_bot_description/
 ```
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -479,6 +563,7 @@ Testing used the teacher's `bay_checker` (`/assessment/bay_status`), on both the
 _Fill in from your own runs._
 
 
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -490,6 +575,7 @@ _Fill in from your own runs._
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
