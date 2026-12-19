@@ -8,7 +8,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 <p align="center">
   <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link" title="Watch the 5-minute demo">
-    <img src="src/my_bot_description/Photos/Thumbnail.png" alt="PDE4430 Mobile Robotics coursework - autonomous forklift (click to watch the demo)" width="90%">
+    <img src="src/my_bot_description/Photos/Thumbnail.gif" alt="PDE4430 Mobile Robotics coursework - autonomous forklift (click to watch the demo)" width="90%">
   </a>
 </p>
 
