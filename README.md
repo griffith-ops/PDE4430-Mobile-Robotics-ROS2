@@ -303,6 +303,7 @@ flowchart LR
 
 ## 6. Robot design (`urdf/fork_bot.urdf.xacro`)
 
+- **CAD model.** I designed the forklift in **Autodesk Fusion 360**: the body, wheels, fork carriage and tines. Each part is exported as an STL mesh in `meshes/`. The URDF/xacro then puts these parts together as one robot and adds the moving joints (wheels, fork lift, tine slide, jaws), the LiDAR and camera, and the collision shapes, masses and friction that Gazebo needs.
 - **Base.** Differential drive on the front wheels, with low-friction rear wheels acting as casters so turns don't skid. At spawn the robot fits inside a 0.5 m × 0.5 m footprint.
 - **Fork mechanism.** It has three actuators, each controlled by its own topic:
   - The fork lifts up and down (`/fork_cmd`).
