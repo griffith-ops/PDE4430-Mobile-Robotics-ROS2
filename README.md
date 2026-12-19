@@ -352,6 +352,10 @@ flowchart LR
 
 Nodes in **bold** are the ones I wrote. The start-pad pose is sent to `/initialpose` by a small command inside `mission_all.launch.py`.
 
+**Live ROS graph.** Generated from the running system (`ros2 node info` on every project node while the full mission was running), with ROS-internal topics such as `/bond` and `/rosout` left out. The `navigate_to_pose` action and Nav2's internal links are not reported this way; they are shown in the diagram above.
+
+<p align="center"><img src="src/my_bot_description/Photos/rqt_graph.png" alt="Live ROS graph of the running forklift mission" width="100%"></p>
+
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
