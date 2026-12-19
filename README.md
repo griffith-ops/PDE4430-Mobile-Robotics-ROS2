@@ -217,22 +217,22 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 
 | Order | What starts | Starts when |
 |---|---|---|
-| 1 | Gazebo world + forklift, spawned on the start pad | immediately |
-| 2 | Bay checker + traffic-light counter (marking display only) | after 12 s |
-| 3 | Localisation: `map_server` + AMCL on the saved map | after 12 s |
-| 4 | Start-pad pose sent to AMCL, repeated until AMCL confirms it | once AMCL is running |
-| 5 | Nav2 + RViz | after 20 s |
-| 6 | Object detector | once the start pose is set and Nav2 is ready |
+| 1 | Gazebo world + forklift, spawned on the start pad | Immediately |
+| 2 | Bay checker + traffic-light counter (marking display only) | After 12 s |
+| 3 | Localisation: `map_server` + AMCL on the saved map | After 12 s |
+| 4 | Start-pad pose sent to AMCL, repeated until AMCL confirms it | Once AMCL is running |
+| 5 | Nav2 + RViz | After 20 s |
+| 6 | Object detector | Once the start pose is set and Nav2 is ready |
 | 7 | Mission | 15 s after Nav2 is ready |
-| 8 | Control panel: **GO MANUAL** / **BACK TO AUTO** | with the mission |
+| 8 | Control panel: **GO MANUAL** / **BACK TO AUTO** | With the mission |
 
 | Option | Default | Effect |
 |---|---|---|
-| `layout:=fixed` / `layout:=random` | `fixed` | object layout from the teacher's world |
-| `seed:=N` | `-1` | repeatable random layout (`-1` = new every run) |
-| `rviz:=false` | `true` | run without RViz |
-| `checker:=false` | `true` | no bay checker or traffic light |
-| `control:=false` | `true` | no control panel |
+| `layout:=fixed` / `layout:=random` | `fixed` | Object layout from the teacher's world |
+| `seed:=N` | `-1` | Repeatable random layout (`-1` = new every run) |
+| `rviz:=false` | `true` | Run without RViz |
+| `checker:=false` | `true` | No bay checker or traffic light |
+| `control:=false` | `true` | No control panel |
 
 **Ctrl+C** in that terminal stops everything. To watch the official count, run `ros2 topic echo /assessment/bay_status` in a second terminal.
 
@@ -334,20 +334,20 @@ flowchart LR
 
 | Item | Value |
 |---|---|
-| Footprint at spawn (tines retracted) | fits within 0.50 m × 0.50 m (length ≈ 0.49 m) |
+| Footprint at spawn (tines retracted) | Fits within 0.50 m × 0.50 m (length ≈ 0.49 m) |
 | Length with tines fully extended | ≈ 0.83 m |
 | Body (cab) length | 0.36 m |
 | Body height (top of cab) | 0.29 m |
 | Mast height (top of rails) | 0.78 m |
 | Wheelbase / track (wheel centres) | 0.22 m / 0.11 m |
 | Wheel diameter / width | 89 mm / 28 mm |
-| Drive | differential, front wheels; rear wheels low-friction casters |
+| Drive | Differential, front wheels; rear wheels low-friction casters |
 | Fork lift travel | 0 – 0.40 m |
 | Tine length / extra reach | 0.45 m / 0.345 m sliding out |
 | Jaw opening (gap between tines) | 60 mm – 720 mm |
-| Grip force | up to 25 N per tine |
+| Grip force | Up to 25 N per tine |
 | Body mass | 8.0 kg (+ 4 × 0.5 kg wheels, 0.6 kg fork) |
-| LiDAR | gpu_lidar, 0.35 m above the floor, 0.45 m minimum range |
+| LiDAR | `gpu_lidar`, 0.35 m above the floor, 0.45 m minimum range |
 | Camera | 0.80 m above the floor on the mast, tilted 25° down, 640 × 480, 69° horizontal FOV |
 
 ### Photos
@@ -491,10 +491,10 @@ The order is not random. It follows a fixed rule, applied to what the sensors ca
 
 Once all three objects are delivered, the mission:
 
-1. lowers the fork, folds the tines and sets the jaws to rest;
-2. sends Nav2 to a point **0.8 m** in front of the start pad, facing out;
-3. reverses straight onto the pad, slowing as it arrives (at most 0.08 m/s);
-4. turns on the spot to square up with the pad, and logs `parked on the start pad`.
+1. Lowers the fork, folds the tines and sets the jaws to rest;
+2. Sends Nav2 to a point **0.8 m** in front of the start pad, facing out;
+3. Reverses straight onto the pad, slowing as it arrives (at most 0.08 m/s);
+4. Turns on the spot to square up with the pad, and logs `parked on the start pad`.
 
 ### Manual control: GO MANUAL
 
@@ -516,9 +516,9 @@ A traffic light stands on top of the loading bay's back wall in Gazebo, so you c
 
 | Lamp | Object |
 |---|---|
-| 🔵 **Blue** (top) | large blue sphere |
-| 🟢 **Green** (middle) | green cylinder |
-| 🔴 **Red** (bottom) | small red sphere |
+| 🔵 **Blue** (top) | Large blue sphere |
+| 🟢 **Green** (middle) | Green cylinder |
+| 🔴 **Red** (bottom) | Small red sphere |
 
 All three lamps start **dim**. A lamp **lights up** as soon as its object is delivered into the bay past the yellow line, so after a full run all three are lit. The order they light up in shows the order the robot delivered the objects.
 
@@ -546,11 +546,11 @@ Nav2 turns the saved map into a **costmap**: every cell gets a cost that says ho
 
 | Colour | Meaning |
 |---|---|
-| **Dark purple outline** | the wall or pillar itself, from the map (lethal) |
-| **Cyan** | the robot's centre here means its body would touch the obstacle (inscribed). Nav2 never plans through it |
-| **Pink → purple → blue fade** | allowed, but costly. The closer to an obstacle, the higher the cost, so Nav2 prefers the grey areas |
-| **Grey** | free space, no extra cost |
-| **Red dots** | the live LiDAR scan |
+| **Dark purple outline** | The wall or pillar itself, from the map (lethal) |
+| **Cyan** | The robot's centre here means its body would touch the obstacle (inscribed). Nav2 never plans through it |
+| **Pink → purple → blue fade** | Allowed, but costly. The closer to an obstacle, the higher the cost, so Nav2 prefers the grey areas |
+| **Grey** | Free space, no extra cost |
+| **Red dots** | The live LiDAR scan |
 
 | Setting (from `config/nav2_params.yaml`) | Global costmap | Local costmap |
 |---|---|---|
@@ -558,7 +558,7 @@ Nav2 turns the saved map into a **costmap**: every cell gets a cost that says ho
 | `inflation_radius`: how far the cost fades out | 0.7 m | 0.7 m |
 | `cost_scaling_factor`: how fast it fades (higher = steeper) | 3.0 | 3.0 |
 | `resolution`: cell size | 0.05 m | 0.05 m |
-| Size | whole saved map | 3 m × 3 m window that moves with the robot |
+| Size | Whole saved map | 3 m × 3 m window that moves with the robot |
 
 The **global costmap** covers the whole arena, built from the saved map, and is used to plan routes. The **local costmap** is a small window around the robot, rebuilt from the live laser scan, and is used to steer around anything new.
 
@@ -611,11 +611,12 @@ my_bot_description/
 
 ## 11. Testing
 
-Each run was scored by the provided `bay_checker` (`/assessment/bay_status`) and shown live on the traffic light.
+Each run was scored by the provided `bay_checker` (`/assessment/bay_status`) and shown live on the traffic light. It was tested on both the fixed layout and random layouts.
 
 | Layout | Objects in bay | Notes |
 |---|---|---|
-| fixed | **3/3** | All three objects picked up and placed past the yellow line (blue sphere, green cylinder, red sphere found by camera), then parked on the start pad. Shown in the demo video. |
+| Fixed | **3/3** | All three objects picked up and placed past the yellow line (blue sphere, green cylinder, red sphere found by camera), then parked on the start pad. Shown in the demo video. |
+| Random | **3/3** | All three objects picked up and placed past the yellow line with the objects in random positions (`layout:=random`). |
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
