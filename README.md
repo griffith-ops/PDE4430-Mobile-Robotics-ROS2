@@ -38,6 +38,9 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 
 
+
+
+
 ## Contents
 
 <p align="center">
@@ -77,6 +80,7 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 <tr><td valign="top">
 
 <b><a href="#5-system-overview">5&nbsp;·&nbsp;System overview</a></b><br>
+&nbsp;&nbsp;&nbsp;<sub>↳ <a href="#nodes-and-topics">Nodes and topics</a></sub><br>
 <b><a href="#8-mission-forklift_missionpy">8&nbsp;·&nbsp;Mission</a></b><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#how-close-the-robot-gets">How close the robot gets</a></sub><br>
 &nbsp;&nbsp;&nbsp;<sub>↳ <a href="#loading-order">Loading order</a></sub><br>
@@ -145,6 +149,9 @@ The mission runs with no human input from start to finish:
 
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -164,6 +171,9 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
+
+
 
 
 
@@ -195,6 +205,9 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
+
+
 
 
 
@@ -283,6 +296,9 @@ The map was built once with `slam.launch.py`, with the objects removed, and save
 
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -309,6 +325,32 @@ flowchart LR
 
 
 
+
+
+
+
+
+
+
+### Nodes and topics
+
+<p align="center"><img src="src/my_bot_description/Photos/ros_graph.png" alt="ROS 2 node and topic graph of the forklift project" width="100%"></p>
+
+| Node | Package | Subscribes to | Publishes | Why it is used |
+|---|---|---|---|---|
+| `ros_gz_bridge` | ros_gz_bridge | `/cmd_vel` (Twist), `/fork_cmd` `/tine_cmd` `/jaw_cmd` (Float64) | `/scan` (LaserScan), `/camera/image_raw` (Image), `/odom` (Odometry), `/tf`, `/joint_states`, `/clock` | Connects Gazebo to ROS 2, set up in `config/forklift_bridge.yaml` |
+| `robot_state_publisher` | robot_state_publisher | `/joint_states` | `/tf`, `/robot_description` | Turns the URDF and joint angles into the robot's TF tree |
+| `map_server` | nav2_map_server | – | `/map` (OccupancyGrid) | Serves the empty-arena map I built once with slam_toolbox |
+| `amcl` | nav2_amcl | `/scan`, `/map`, `/initialpose` | `/tf` (map → odom), `/amcl_pose` | Works out where the robot is on the map from the laser alone |
+| Nav2 | nav2_bringup | `/scan`, `/map`, `/odom`, `/tf`, `navigate_to_pose` goals | `/cmd_vel` | Drives to staging spots, red-sphere detours and home (NavFn planner, MPPI controller) |
+| **`object_detector`** | my_bot_description | `/scan`, `/map`, `/tf` | `/detected_markers` (MarkerArray), `/detected_objects` (PoseArray), `/static_map` | Finds the LiDAR objects: laser points that are not on the saved map |
+| **`forklift_mission`** | my_bot_description | `/detected_markers`, `/scan`, `/camera/image_raw`, `/mission_manual` (Bool), `/tf` | `/cmd_vel`, `/fork_cmd`, `/tine_cmd`, `/jaw_cmd`, `/mission_status` (String), `/carry_plan` (Path); sends `navigate_to_pose` goals | The state machine: picks targets, finds the red sphere by camera, carries, packs the bay, returns home |
+| **`mission_control`** | my_bot_description | `/mission_status` | `/mission_manual` | The GO MANUAL / BACK TO AUTO panel; opens and closes teleop |
+| **`forklift_teleop`** | my_bot_description | – | `/cmd_vel`, `/fork_cmd`, `/tine_cmd`, `/jaw_cmd` | Keyboard control in manual mode |
+| **`bay_counter_display`** | my_bot_description | `/assessment/bay_status` (String) | `/bay_counter` (Marker), Gazebo `/marker` service | Traffic light and RViz counter. Display only |
+| `bay_checker` | assessment_bay (provided) | `/model/<object>/pose` | `/assessment/bay_status` | Marking only. The robot never reads it |
+
+Nodes in **bold** are the ones I wrote. The start-pad pose is sent to `/initialpose` by a small command inside `mission_all.launch.py`.
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
@@ -368,6 +410,9 @@ flowchart LR
 
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -385,6 +430,9 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
+
+
 
 
 
@@ -525,6 +573,9 @@ All three lamps start **dim**. A lamp **lights up** as soon as its object is del
 The light is driven by `bay_counter_display.py`. It reads `/assessment/bay_status` from the provided `bay_checker` and draws the light with Gazebo markers. It also shows "Objects in bay: n / 3" as text in RViz. **It is for display only:** the robot never reads it, so the mission still uses no ground truth.
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -572,6 +623,9 @@ The **global costmap** covers the whole arena, built from the saved map, and is 
 
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -605,6 +659,9 @@ my_bot_description/
 
 
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -618,6 +675,9 @@ Each run was scored by the provided `bay_checker` (`/assessment/bay_status`) and
 | Fixed | **3/3** | All three objects picked up and placed past the yellow line (blue sphere, green cylinder, red sphere found by camera), then parked on the start pad. Shown in the demo video. |
 | Random | **3/3** | All three objects picked up and placed past the yellow line with the objects in random positions (`layout:=random`). |
 
+
+
+
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
@@ -629,6 +689,9 @@ Each run was scored by the provided `bay_checker` (`/assessment/bay_status`) and
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
+
+
 
 
 
@@ -657,6 +720,9 @@ The dates above are the creation dates of the files for each stage, taken from m
 The code was only pushed to GitHub near the deadline: the first commit is dated **17 Dec 2026** (31 commits so far). For that reason the early commits contain several of the stages above at once, and only the later commits show changes one by one. The commit dates show when the work was uploaded, not when it was done.
 
 Problems found in testing and fixed along the way: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the red-sphere camera search, bay packing, staging time-outs and returning home.
+
+
+
 
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
