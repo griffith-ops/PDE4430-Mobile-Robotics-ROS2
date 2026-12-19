@@ -34,6 +34,32 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 ---
 
+## Contents
+
+- **[1. What it does](#1-what-it-does)**
+    - [The three target objects](#the-three-target-objects)
+- **[2. Rule compliance: no ground truth](#2-rule-compliance-no-ground-truth)**
+- **[3. Requirements](#3-requirements)**
+    - [Get the code and build](#get-the-code-and-build)
+- **[4. Running the full mission](#4-running-the-full-mission)**
+    - [Quick start: one command](#quick-start-one-command)
+    - [Step by step (manual)](#step-by-step-manual)
+- **[5. System overview](#5-system-overview)**
+- **[6. Robot design (urdf/fork_bot.urdf.xacro)](#6-robot-design-urdffork_boturdfxacro)**
+    - [Dimensions](#dimensions)
+    - [Photos](#photos)
+- **[7. Perception](#7-perception)**
+    - [LiDAR objects: map differencing (object_detector.py)](#lidar-objects-map-differencing-object_detectorpy)
+    - [Red sphere: camera](#red-sphere-camera)
+- **[8. Mission (forklift_mission.py)](#8-mission-forklift_missionpy)**
+- **[9. Navigation and localisation](#9-navigation-and-localisation)**
+- **[10. Repository layout](#10-repository-layout)**
+- **[11. Testing](#11-testing)**
+- **[12. Known limitations](#12-known-limitations)**
+- **[13. Development history](#13-development-history)**
+
+---
+
 ## 1. What it does
 
 | Object | Size | How it is found | How it is carried |
@@ -67,6 +93,8 @@ The mission runs with no human input from start to finish:
 <td align="center"><img src="src/my_bot_description/Photos/red-sphere.png" width="260"><br><b>Small red sphere</b><br>Ø 200 mm</td>
 </tr></table>
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 2. Rule compliance: no ground truth
@@ -84,6 +112,8 @@ grep -rn "model/.*pose\|pose/info\|bay_status" src/my_bot_description/ --include
 ```
 
 The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in a separate terminal. It is used only to confirm the result; the robot never reads its output.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
@@ -109,6 +139,8 @@ ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
 
 Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
@@ -187,6 +219,8 @@ To drive the robot by hand, run `python3 forklift_teleop.py` (keyboard control o
 
 The map was built once with `slam.launch.py`, with the objects removed, and saved to `maps/arena_map.yaml`.
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 5. System overview
@@ -208,6 +242,8 @@ flowchart LR
   NAV -->|/cmd_vel| B
   MIS -->|/cmd_vel /fork_cmd /tine_cmd /jaw_cmd| B
 ```
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
@@ -259,6 +295,8 @@ flowchart LR
 
 ![Teleop](src/my_bot_description/Photos/teleop-functions.png)
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 7. Perception
@@ -274,6 +312,8 @@ flowchart LR
 - The image is checked every 4th pixel with a simple colour test: R > 90 and R > 1.5·G and R > 1.5·B. Nothing else in the arena is red.
 - A blob needs 40 pixels to be **found**. Once locked on, it is **tracked** down to 12 pixels, and a missed frame does not count as "lost". This stops the robot swinging between searching and centring.
 - Once centred, the sphere's **distance** is worked out from the image row it sits at, using the camera height, the tilt and the field of view. No extra sensor or calibration is needed. That gives its position on the map, which is used for staging.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
@@ -337,6 +377,8 @@ The biggest object goes in first because it needs the most room. Putting it at t
 
 **Return home.** Nav2 takes the robot to a point 0.8 m in front of the start pad. It then reverses onto the pad and squares up.
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 9. Navigation and localisation
@@ -345,6 +387,8 @@ The biggest object goes in first because it needs the most room. Putting it at t
 - **Localisation.** `map_server` with AMCL on that map. The motion noise is `alpha1–5 = 0.2`.
 - **Nav2.** It uses the MPPI controller with `PreferForwardCritic` disabled, because the robot often travels forks-first (its −X direction).
 - Nav2 is used only for long free-space legs: staging, the red-sphere detours and returning home. Once an object is held, it sits in front of the robot, and Nav2's costmap would treat it as an obstacle. So the approach, carry and release are direct `/cmd_vel` control.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
@@ -373,6 +417,8 @@ my_bot_description/
 └── Photos/                       screenshots and the thumbnail used in this README
 ```
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 11. Testing
@@ -386,6 +432,8 @@ Testing used the teacher's `bay_checker` (`/assessment/bay_status`), on both the
 
 _Fill in from your own runs._
 
+<sub><a href="#contents">↑ Back to contents</a></sub>
+
 ---
 
 ## 12. Known limitations
@@ -395,6 +443,8 @@ _Fill in from your own runs._
 - When the bay is nearly full, a late small object can end up on the yellow strip, depending on how earlier objects settled (for example, a cylinder that tipped over takes up more depth).
 - The red sphere's distance comes from a flat-floor camera model. It's accurate enough for staging, but the final metres are done by visual servoing.
 - If AMCL loses track of the robot (for example, after a hard collision), the planned routes become wrong. That's why the carry is designed to keep well clear of pillars.
+
+<sub><a href="#contents">↑ Back to contents</a></sub>
 
 ---
 
