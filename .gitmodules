@@ -1,0 +1,3 @@
+[submodule "src/ros2_assessment_world"]
+	path = src/ros2_assessment_world
+	url = https://github.com/sameerkishore/ros2_assessment_world.git

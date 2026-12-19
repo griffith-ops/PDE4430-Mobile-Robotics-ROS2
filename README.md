@@ -94,11 +94,21 @@ The teacher's `bay_checker` (ground truth, for marking only) runs alongside, in 
 - Python: `numpy`, `pyyaml`
 - The `assessment_bay` package, in the same workspace
 
+### Get the code and build
+
+Clone into `~/pde4430_ws`: some scripts expect that folder name. `--recurse-submodules` also fetches the teacher's `ros2_assessment_world` package (the `assessment_bay` world).
+
 ```bash
+sudo apt install -y ros-jazzy-ros-gz ros-jazzy-navigation2 ros-jazzy-nav2-bringup \
+  ros-jazzy-slam-toolbox ros-jazzy-xacro python3-numpy python3-yaml python3-tk
+git clone --recurse-submodules https://github.com/griffith-ops/PDE4430-Mobile-Robotics-ROS2.git ~/pde4430_ws
 cd ~/pde4430_ws
 colcon build
 source install/setup.bash
+ros2 launch my_bot_description mission_all.launch.py layout:=random
 ```
+
+Already cloned without `--recurse-submodules`? Run `git submodule update --init` inside `~/pde4430_ws`, then build.
 
 ---
 
