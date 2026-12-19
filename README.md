@@ -627,6 +627,6 @@ I used generative AI (Anthropic's Claude) as an additional tool during this proj
 **What AI helped with**
 - Drafting and debugging parts of the Python code (mission state machine, launch file, display and control-panel nodes) from my descriptions of the behaviour I wanted and the problems I saw.
 - Explaining ROS 2 / Nav2 concepts and error messages.
-- Drafting and formatting this README, the video thumbnail and the voice-over script.
+- Drafting and formatting this README and the video thumbnail.
 
 Every AI suggestion was reviewed, run and tested by me before it was kept. Many were changed or rejected after testing, and I am responsible for the final code and documentation.
