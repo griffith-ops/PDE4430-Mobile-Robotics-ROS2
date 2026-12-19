@@ -611,18 +611,11 @@ my_bot_description/
 
 ## 11. Testing
 
-Testing used the teacher's `bay_checker` (`/assessment/bay_status`), on both the fixed layout and random layouts (`layout:=random`).
+Each run was scored by the provided `bay_checker` (`/assessment/bay_status`) and shown live on the traffic light.
 
-| Layout | Result | Notes |
+| Layout | Objects in bay | Notes |
 |---|---|---|
-| fixed | _x/3_ | |
-| random (seed _n_) | _x/3_ | |
-
-_Fill in from your own runs._
-
-
-
-
+| fixed | **3/3** | All three objects picked up and placed past the yellow line (blue sphere, green cylinder, red sphere found by camera), then parked on the start pad. Shown in the demo video. |
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
