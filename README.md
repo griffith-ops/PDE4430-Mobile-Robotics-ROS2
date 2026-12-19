@@ -14,12 +14,6 @@ A forklift robot for ROS 2 Jazzy and Gazebo Harmonic. It runs autonomously in th
 
 <p align="center">
   <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link">
-    <img src="https://readme-typing-svg.demolab.com?font=Space+Grotesk&weight=600&size=24&duration=2800&pause=900&color=F2C200&center=true&vCenter=true&width=720&lines=Autonomous+forklift+in+ROS+2+%2B+Gazebo;Finds+3+objects+with+LiDAR+%2B+camera;Delivers+them+past+the+yellow+line;Never+touches+a+pillar;Parks+itself+back+on+the+start+pad" alt="What the forklift does">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://drive.google.com/file/d/104GcD9dVkLoLnzZdMJ9-dEkxCX3rPRm1/view?usp=drive_link">
     <img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20the%205--min%20demo-Google%20Drive-F2C200?style=for-the-badge&logo=googledrive&logoColor=black&labelColor=121212" alt="Watch the 5-minute demo">
   </a>
 </p>
