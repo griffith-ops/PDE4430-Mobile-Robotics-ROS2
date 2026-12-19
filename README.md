@@ -599,14 +599,23 @@ _Fill in from your own runs._
 
 ## 13. Development history
 
-The project was developed iteratively over several sessions:
-1. Robot model, teleop and Gazebo bridge.
-2. SLAM mapping, then localisation with AMCL and Nav2.
-3. LiDAR object detection by map differencing.
-4. The mission state machine.
-5. Fixes found in testing: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the camera branch for the red sphere and its wall detour, bay packing, and returning home.
+Work on this project started on **16 Nov 2026**, when the `my_bot_description` package was created. It was then developed and tested locally over the following weeks.
 
-Much of this work was done before the repository's commit history began, so early commits contain several of these stages at once. Later commits follow the changes one by one.
+| First worked on | Stage |
+|---|---|
+| 16 Nov 2026 | Robot model (Fusion 360 meshes, URDF), Gazebo bridge and teleop |
+| 16 Dec 2026 | SLAM mapping of the arena |
+| 16 Dec 2026 | Localisation (AMCL) and Nav2 set-up |
+| 17 Dec 2026 | LiDAR object detection by map differencing |
+| 18 Dec 2026 | Fixes from testing: LiDAR self-hits, grip friction, bay centre |
+| 18 Dec 2026 | Mission state machine (pick, carry, bay packing, red sphere by camera, return home) |
+| 19 Dec 2026 | One-command launch, traffic-light bay counter, GO MANUAL control panel |
+
+The dates above are the creation dates of the files for each stage, taken from my computer.
+
+The code was only pushed to GitHub near the deadline: the first commit is dated **17 Dec 2026** (31 commits so far). For that reason the early commits contain several of the stages above at once, and only the later commits show changes one by one. The commit dates show when the work was uploaded, not when it was done.
+
+Problems found in testing and fixed along the way: fake deliveries on unreachable goals, wheel skid (caster friction), phantom detections while turning, the large sphere slipping out of the jaws, pillar contact while carrying (planned routes, swing check), the red-sphere camera search, bay packing, staging time-outs and returning home.
 
 <sub><a href="#contents">↑ Back to contents</a></sub>
 
